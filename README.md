@@ -248,6 +248,15 @@ default.
 
 ## Changelog
 
+**0.20.1** (CageTV's 0.18.1 and 0.18.2, by CageTV)
+- *Free camera nobody asked for*: when the game or another mod switches the vanilla free camera on and it is not TFCam's own toggle,
+  its free-fly key, the console or a FreeCamera Framework / SLCC timeline, TFCam now logs it and gives the camera back after a
+  short grace. Seen with Instincts' pet training: the free camera came on when the player stood up from the training seat and
+  held the player until the Wait menu was opened. `TFCam.ini` `[Camera]` `bExitUnrequestedFreeCam=1` (default) and
+  `iUnrequestedFreeCamGraceMs=3000`; set `bExitUnrequestedFreeCam=0` to switch it off. Not in the settings menu.
+- `TFCam.log`: every free-camera entry now also lists the modules found on the call stack (the old call chain stops at stubs
+  without unwind data) and the game state at that moment (camera state, sit state and furniture, open menus, dialogue, last key).
+
 **0.20.0**
 - *Archer camera*: new defaults - further out, lower and with darker corners (the values tuned in game).
 - *Conversation camera*: a change of shot **cuts** by default (*Change of shot: Cut*); *Swing* keeps the turn round the
