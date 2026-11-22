@@ -1143,8 +1143,14 @@ namespace ConvoCam {
             WritePose(fcs, p);
             // 11-22: face to face with the camera in or behind the player's head (Distance moved out): the head is hidden, so
             // it does not block the NPC; shown again as soon as the camera is clear of it
+            // 11-22: and whenever the camera itself is in the player's head - a glide into or out of the face to face shot passes
+            // through it beside the line to the NPC (the head bone is at the jaw: the head's middle is a little above it)
             bool hideHead = false;
-            if (s_s.tradeHold && (s_cfg.tradeShot == 3 || s_s.tradeBlocked)) {
+            {
+                const float hx = p.pos.x - s_s.player.x, hy = p.pos.y - s_s.player.y, hz = p.pos.z - (s_s.player.z + 6.0f);
+                hideHead = hx * hx + hy * hy + hz * hz < 28.0f * 28.0f;
+            }
+            if (!hideHead && s_s.tradeHold && (s_cfg.tradeShot == 3 || s_s.tradeBlocked)) {
                 const float d  = (std::max)(Len2(s_s.npc.x - s_s.player.x, s_s.npc.y - s_s.player.y), 1.0f);
                 const float fx = (s_s.npc.x - s_s.player.x) / d, fy = (s_s.npc.y - s_s.player.y) / d;
                 const float rx = p.pos.x - s_s.player.x, ry = p.pos.y - s_s.player.y, rz = p.pos.z - s_s.player.z;
