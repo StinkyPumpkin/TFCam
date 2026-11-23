@@ -248,7 +248,7 @@ default.
 
 ## Changelog
 
-**0.20.1** (CageTV's 0.18.1 and 0.18.2, by CageTV)
+**0.20.1** (the first three items are CageTV's 0.18.1 and 0.18.2, by CageTV)
 - *Free camera nobody asked for*: when the game or another mod switches the vanilla free camera on and it is not TFCam's own toggle,
   its free-fly key, the console or a FreeCamera Framework / SLCC timeline, TFCam now logs it and gives the camera back after a
   short grace. Seen with Instincts' pet training: the free camera came on when the player stood up from the training seat and
@@ -256,6 +256,11 @@ default.
   `iUnrequestedFreeCamGraceMs=3000`; set `bExitUnrequestedFreeCam=0` to switch it off. Not in the settings menu.
 - `TFCam.log`: every free-camera entry now also lists the modules found on the call stack (the old call chain stops at stubs
   without unwind data) and the game state at that moment (camera state, sit state and furniture, open menus, dialogue, last key).
+- *Idle camera*: it no longer starts while you are sitting down, getting up, lying down or waking up (a sit / sleep state
+  on the way); seen with Instincts' pet training, where the seat never finished seating the player and the idle
+  camera's dolly zoom started over it. Seated, riding and asleep are unchanged.
+- *Conversation camera, face to face*: your head (and hair) is now also hidden while the camera passes through it on
+  the way in and out of a trade menu.
 
 **0.20.0**
 - *Archer camera*: new defaults - further out, lower and with darker corners (the values tuned in game).
@@ -266,7 +271,7 @@ default.
 - *Conversation camera, trade menus*: a **Face to face** shot (the new default) looks from just in front of your face
   at the NPC, who then stands in the middle of the screen, clear of a trade menu's lists. New *Side* slider. With
   *Over your shoulder* or *Close on the NPC* and a wall in the way, that menu gets the face to face shot instead.
-  With *Distance* moved out past your face, your head (and hair) is hidden while the camera is in or behind it, and while the camera passes through it on the way in and out.
+  With *Distance* moved out past your face, your head (and hair) is hidden while the camera is in or behind it.
 - *Walls*: under a trade menu the push off a wall now eases on real time like the trade shot itself; it froze where
   it was when the menu opened, so near walls the push pointed the wrong way.
 - *Idle camera*: a **Speed** slider (Idle and furniture page, Routines; `[Idle] fSpeed`, 0.25x to 3x) plays the spiral
