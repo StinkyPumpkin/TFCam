@@ -968,9 +968,11 @@ namespace AmbientCam {
                 // 0.18.2: not while the player is in the middle of sitting down, getting up or lying down / waking. 2026-11-10: Instincts' pet
                 // training seat never finished seating the player (sit state 2, "waiting for the sit animation"); after 25 s TFCam's idle camera
                 // started its dolly zoom over that, which looked like a shifting, inertia-heavy first-person view the player could not leave.
-                // Since 0.20.1 the whole stay in furniture blocks it (InFurniture); riding still counts as idle. The idle clock restarts
+                // Since 0.20.1 the whole stay in furniture blocks it (InFurniture); since 0.20.2 riding too. The idle clock restarts
                 // once the player is standing again, so the full delay runs after getting up.
                 if (!block && InFurniture(player)) block = "in furniture (sitting, lying or getting up)";
+                // 2026-11-24: nor on a horse - standing still on a mount is not idle (0.20.1 let riding count as idle)
+                if (!block && player->IsOnMount()) block = "on a horse";
                 if (block) s_lastActivity = now;
                 const bool test = s_testRequested.load();
                 if (test && !block && !FreeCamMenu::IsOverlayOpen()) {

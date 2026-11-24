@@ -274,9 +274,11 @@ namespace ConvoCam {
             s_headCulled.reset();
         }
 
+        // --Claude 11-24: the whole player (the third-person root) is hidden, not only the head - with the head alone hidden, the
+        // body still showed for a moment as the glide passed close
         void HidePlayerHead() {
             auto* player = RE::PlayerCharacter::GetSingleton();
-            RE::NiAVObject* node = player ? player->GetFaceNodeSkinned() : nullptr;
+            RE::NiAVObject* node = player ? player->Get3D(false) : nullptr;
             if (!node) return;
             if (s_headCulled.get() == node) {
                 if (!node->GetAppCulled()) node->SetAppCulled(true);
@@ -286,7 +288,7 @@ namespace ConvoCam {
             s_headCulled     = RE::NiPointer<RE::NiAVObject>(node);
             s_headCulledPrev = node->GetAppCulled();
             node->SetAppCulled(true);
-            SKSE::log::info("ConvoCam: your head hidden - the face to face camera is in or behind it");
+            SKSE::log::info("ConvoCam: you are hidden - the face to face camera is in or behind your head");
         }
 
         void ResetSession() {
