@@ -914,9 +914,14 @@ namespace AmbientCam {
             s_status = st;
         }
 
-        bool SitTransition(RE::PlayerCharacter* a_player) {
-            const auto ss = static_cast<std::uint32_t>(a_player->AsActorState()->GetSitSleepState());
-            return ss != 0 && ss != 3 && ss != 7;  // 0 normal, 3 sitting / riding, 7 sleeping: anything else is on the way
+        // The idle camera waits the whole time the player is in furniture: sitting down, seated, getting up, lying down, asleep and
+        // waking (it orbited a seated or sleeping player before; getting up then needed a move, which ended the orbit anyway). Riding
+        // a horse (sit state 3 on a mount) still counts as idle. TFCam's own furniture camera (Kind::kFurniture) is not affected.
+        bool InFurniture(RE::PlayerCharacter* a_player) {
+            const auto ss = a_player->AsActorState()->GetSitSleepState();
+            if (ss == RE::SIT_SLEEP_STATE::kNormal) return a_player->GetOccupiedFurniture().get() != nullptr;
+            if (ss == RE::SIT_SLEEP_STATE::kIsSitting && a_player->IsOnMount()) return false;
+            return true;
         }
 
         void Tick() {
@@ -944,7 +949,9 @@ namespace AmbientCam {
                     s_lastActivity = now;
                 } else if (!s_ret.active) {
                     const char* block = BlockReason(true);
-                    // Furniture: only a scene / combat / menu ends it. The idle camera also stops at a menu or combat.
+                    // Furniture: only a scene / combat / menu ends it. The idle camera also stops at a menu or combat, and when the
+                    // player is put in furniture while it runs (a script seating them)
+                    if (!block && s_sess.kind == Kind::kVanity && InFurniture(player)) block = "the player is in furniture";
                     if (block && free) BeginReturn(0.0f, block);
                 }
             }
@@ -961,8 +968,9 @@ namespace AmbientCam {
                 // 0.18.2: not while the player is in the middle of sitting down, getting up or lying down / waking. 2026-11-10: Instincts' pet
                 // training seat never finished seating the player (sit state 2, "waiting for the sit animation"); after 25 s TFCam's idle camera
                 // started its dolly zoom over that, which looked like a shifting, inertia-heavy first-person view the player could not leave.
-                // Seated (3, also riding) and asleep (7) are unchanged. The idle clock restarts when the state settles.
-                if (!block && SitTransition(player)) block = "sitting down or getting up";
+                // Since 0.20.1 the whole stay in furniture blocks it (InFurniture); riding still counts as idle. The idle clock restarts
+                // once the player is standing again, so the full delay runs after getting up.
+                if (!block && InFurniture(player)) block = "in furniture (sitting, lying or getting up)";
                 if (block) s_lastActivity = now;
                 const bool test = s_testRequested.load();
                 if (test && !block && !FreeCamMenu::IsOverlayOpen()) {
