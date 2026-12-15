@@ -143,6 +143,38 @@ namespace CamCollision {
         // lurched in and out while the string was held. Nothing else lives on these layers.
         bool IsCameraLayer(RE::COL_LAYER a_layer) { return a_layer == RE::COL_LAYER::kCameraSphere || a_layer == RE::COL_LAYER::kCameraPick; }
 
+        // --Claude 12-15 (0.20.3): zones, triggers and pick-only volumes are not solid. A conversation in Dragonsreach hit an Actor Zone
+        // (layer 22, an invisible volume round the throne) and the wall push threw the camera 168 units up and forward, looking
+        // straight down at the floor, for the first second of every dialogue (user video 2026-12-15, log "moved 168 units off the wall
+        // of FE00E961 (layer 22)").
+        bool IsZoneLayer(RE::COL_LAYER a_layer) {
+            switch (a_layer) {
+            case RE::COL_LAYER::kTrigger:
+            case RE::COL_LAYER::kNonCollidable:
+            case RE::COL_LAYER::kCloudTrap:
+            case RE::COL_LAYER::kPortal:
+            case RE::COL_LAYER::kAcousticSpace:
+            case RE::COL_LAYER::kActorZone:
+            case RE::COL_LAYER::kProjectileZone:
+            case RE::COL_LAYER::kGasTrap:
+            case RE::COL_LAYER::kShellCasting:
+            case RE::COL_LAYER::kAvoidBox:
+            case RE::COL_LAYER::kCollisionBox:
+            case RE::COL_LAYER::kDoorDetection:
+            case RE::COL_LAYER::kConeProjectile:
+            case RE::COL_LAYER::kItemPick:
+            case RE::COL_LAYER::kLineOfSight:
+            case RE::COL_LAYER::kPathPick:
+            case RE::COL_LAYER::kCustomPick1:
+            case RE::COL_LAYER::kCustomPick2:
+            case RE::COL_LAYER::kSpellExplosion:
+            case RE::COL_LAYER::kDroppingPick:
+                return true;
+            default:
+                return false;
+            }
+        }
+
         bool IsCharacterLayer(RE::COL_LAYER a_layer) {
             switch (a_layer) {
             case RE::COL_LAYER::kBiped:
@@ -185,7 +217,7 @@ namespace CamCollision {
                 auto*       ref   = coll ? RE::TESHavokUtilities::FindCollidableRef(*coll) : nullptr;
                 const RE::NiPoint3 hitNormal{ pick.rayOutput.normal.quad.m128_f32[0], pick.rayOutput.normal.quad.m128_f32[1],
                     pick.rayOutput.normal.quad.m128_f32[2] };
-                if (IsCameraLayer(layer) || IsCharacterLayer(layer) || (ref && ref->IsActor()) || IsSmallProp(layer, ref) || IsPassThrough(layer, ref, hitNormal) ||
+                if (IsCameraLayer(layer) || IsZoneLayer(layer) || IsCharacterLayer(layer) || (ref && ref->IsActor()) || IsSmallProp(layer, ref) || IsPassThrough(layer, ref, hitNormal) ||
                     frac * len < kSkipNear) {
                     start = frac + 1.0f / len;  // step 1 unit past it and look again
                     continue;
