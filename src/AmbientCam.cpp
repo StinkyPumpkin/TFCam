@@ -83,6 +83,15 @@ namespace AmbientCam {
             return static_cast<double>(t.QuadPart) / freq;
         }
 
+        // A window of this process is in front (the game itself, or a window it owns such as ENB's editor).
+        bool GameInForeground() {
+            const HWND fg = ::GetForegroundWindow();
+            if (!fg) return false;
+            DWORD pid = 0;
+            ::GetWindowThreadProcessId(fg, &pid);
+            return pid == ::GetCurrentProcessId();
+        }
+
         // Own frame time for the drive: capped at 0.1 s, 0 while the game is paused.
         float FrameDt() {
             static double s_last = 0.0;
@@ -573,6 +582,13 @@ namespace AmbientCam {
 
         double s_lastActivity = 0.0;      // Now() at the last real input / blocked moment
         bool   s_needInput    = false;    // the idle camera ended on its own: not again until the player does something
+        // 2026-12-17: time away from the game is not idle time. The checks only run while the game loop runs, so after an
+        // Alt+Tab the first check saw the whole time away as idle and started the idle camera the moment the game came
+        // back. A gap between checks (they come 4 times a second while the game runs), or the game window not in front,
+        // restarts the idle clock.
+        constexpr double kAwayGap  = 2.0;  // seconds between two checks that count as "the game did not run"
+        double s_lastTickAt        = 0.0;  // Now() at the previous check
+        bool   s_wasAway           = false;  // the game window was not in front at the previous check
         std::atomic<bool> s_testRequested{ false };
         // 0.18.2: a menu with its own camera (Tab's Tween menu) ends our session's free camera, and the game puts the
         // free camera back when that menu closes - nobody's session, so the player stayed in it through the inventory
@@ -943,6 +959,21 @@ namespace AmbientCam {
             auto* player = RE::PlayerCharacter::GetSingleton();
             const double now = Now();
             if (s_lastActivity <= 0.0) s_lastActivity = now;
+
+            // Away from the game: the idle clock starts again from now.
+            const double gap      = s_lastTickAt > 0.0 ? now - s_lastTickAt : 0.0;
+            const bool   inFront  = GameInForeground();
+            s_lastTickAt          = now;
+            if (gap > kAwayGap || !inFront) {
+                if (gap > kAwayGap) {
+                    Event(std::format("the game did not run for {:.0f} s (Alt+Tab, loading or a stall) - idle clock restarted", gap));
+                } else if (!s_wasAway) {
+                    Event("the game window is not in front - idle clock held until it is back");
+                }
+                s_lastActivity = now;
+            }
+            s_wasAway = !inFront;
+
             if (!player || !player->Is3DLoaded()) {
                 s_lastActivity = now;
                 return;
