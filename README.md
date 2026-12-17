@@ -260,16 +260,7 @@ default.
 
 ## Changelog
 
-**0.20.3** (CageTV)
-- *Conversation camera swung through a view straight down at the floor* for the first second of a dialogue, and again when it ended
-  (seen in Dragonsreach, talking to Irileth). The wall push treated an Actor Zone (collision layer 22, an invisible volume round the
-  throne) as a wall and threw the camera 168 units up and forward in one frame. The walls now let the camera pass through zones,
-  triggers and pick-only volumes (layers Trigger, Actor Zone, Projectile Zone, Acoustic Space, Portal, Cloud Trap, Gas Trap,
-  Shell Casting, Avoid Box, Collision Box, Door Detection, Cone Projectile, Item Pick, Line of Sight, Path Pick, Custom Pick 1 and 2,
-  Spell Explosion, Dropping Pick, Non Collidable). Real walls, floors and props still count. This also applies to the archer camera.
-  Conversations with NPCs added by other mods (Auri, Elder Glondalas) were affected too, and are fixed by the same change.
-
-**0.20.1** (the first three items are CageTV's 0.18.1 and 0.18.2, by CageTV)
+**0.20.4** (also has CageTV's 0.20.3 below; the first three items are CageTV's 0.18.1 and 0.18.2, by CageTV)
 - *Free camera nobody asked for*: when the game or another mod switches the vanilla free camera on and it is not TFCam's own toggle,
   its free-fly key, the console or a FreeCamera Framework / SLCC timeline, TFCam now logs it and gives the camera back after a
   short grace. Seen with Instincts' pet training: the free camera came on when the player stood up from the training seat and
@@ -298,6 +289,15 @@ default.
   one body part of each actor in turn - head, chest, hips, bum, groin, feet - and back.
 - *Scene Camera orbit*: mouse left / right now turns the orbit round (as mouse up / down tilts it); with Speed 0 it
   stays where you turn it. *Mouse left / right turns the orbit round* (`[SceneCam] bOrbitMouseTurn`, on) switches it off.
+
+**0.20.3** (CageTV)
+- *Conversation camera swung through a view straight down at the floor* for the first second of a dialogue, and again when it ended
+  (seen in Dragonsreach, talking to Irileth). The wall push treated an Actor Zone (collision layer 22, an invisible volume round the
+  throne) as a wall and threw the camera 168 units up and forward in one frame. The walls now let the camera pass through zones,
+  triggers and pick-only volumes (layers Trigger, Actor Zone, Projectile Zone, Acoustic Space, Portal, Cloud Trap, Gas Trap,
+  Shell Casting, Avoid Box, Collision Box, Door Detection, Cone Projectile, Item Pick, Line of Sight, Path Pick, Custom Pick 1 and 2,
+  Spell Explosion, Dropping Pick, Non Collidable). Real walls, floors and props still count. This also applies to the archer camera.
+  Conversations with NPCs added by other mods (Auri, Elder Glondalas) were affected too, and are fixed by the same change.
 
 **0.20.0**
 - *Archer camera*: new defaults - further out, lower and with darker corners (the values tuned in game).
