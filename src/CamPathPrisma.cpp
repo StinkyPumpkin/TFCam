@@ -182,6 +182,7 @@ namespace CamPathPrisma {
             Bool(j, "sceneIn", s.sceneIn);
             Text(j, "sceneLabel", s.sceneLabel);
             Bool(j, "sceneSaved", s.sceneSaved);
+            Bool(j, "sceneSavedAll", s.sceneSavedAll);  // 12-18
             Bool(j, "scenePlaying", s.scenePlaying);
             Bool(j, "sceneAuto", set.sceneAutoPlay);
             Text(j, "openKey", KeyText(set.openKey));
@@ -421,6 +422,8 @@ namespace CamPathPrisma {
                 CamPath::RequestClear();
             } else if (cmd == "sceneSave") {   // 11-14 round 13: SexLab scene paths
                 CamPath::RequestSceneSave();
+            } else if (cmd == "sceneSaveAll") {   // 12-18: every stage of this animation
+                CamPath::RequestSceneSave(true);
             } else if (cmd == "sceneOpen") {
                 CamPath::RequestSceneOpen();
             } else if (cmd == "sceneDelete") {
@@ -563,6 +566,10 @@ namespace CamPathPrisma {
                 Queue([] { Handle("play"); });
             } else if (set.addKey && code == set.addKey) {
                 Queue([] { Handle("add"); });
+            } else if ((set.nextCamKey && code == set.nextCamKey) || (set.prevCamKey && code == set.prevCamKey)) {  // 12-18
+                CamPath::RequestStepCam(code == set.nextCamKey ? 1 : -1);
+            } else if ((set.nextPathKey && code == set.nextPathKey) || (set.prevPathKey && code == set.prevPathKey)) {
+                CamPath::RequestStepPath(code == set.nextPathKey ? 1 : -1);
             } else if (const int vk = VideoCapture::Get().key; vk && code == vk) {
                 Queue([] { Handle("video"); });
             }

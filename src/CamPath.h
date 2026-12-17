@@ -65,6 +65,8 @@ namespace CamPath {
         kBoneCount
     };
     const char* BoneName(int a_bone);
+    // 12-18: a body part of an actor (XPMSSE nodes, a pair averaged); false = not an actor / no such node. Main thread
+    bool BodyPartPoint(RE::TESObjectREFR* a_ref, int a_bone, RE::NiPoint3& a_out);
 
     struct Cam {
         // where the camera was put (world) and the pivot at that moment
@@ -127,6 +129,11 @@ namespace CamPath {
         int   addKey     = 0;
         int   playKey    = 0;
         int   recordKey  = 0;
+        // 12-18: Go here on the next / previous camera of the path; open the next / previous saved path
+        int   prevCamKey  = 0;
+        int   nextCamKey  = 0;
+        int   prevPathKey = 0;
+        int   nextPathKey = 0;
         float smoothness = 0.3f;  // 0..1
         float aimHeight  = 0.0f;  // -60..60 units above the pivot's middle
         bool  showPath   = true;  // the path drawn in the world while the free camera is on (CamPathView)
@@ -177,6 +184,7 @@ namespace CamPath {
         bool             sceneIn      = false;  // a stage of the player's scene is known
         std::string      sceneLabel;            // its name and stage
         bool             sceneSaved   = false;  // this stage has a saved scene path
+        bool             sceneSavedAll = false; // 12-18: ... and it is the whole animation's (every stage), not its own
         bool             scenePlaying = false;  // the playing path is a scene path
     };
     Snapshot GetSnapshot();
@@ -191,6 +199,8 @@ namespace CamPath {
     void RequestAddCam();          // at the free camera, after the last one (while a path plays: into it, at that moment)
     void RequestSetCamHere(int a_index);
     void RequestGoToCam(int a_index);
+    void RequestStepCam(int a_dir);   // 12-18: +1 the next camera, -1 the previous one (Go here)
+    void RequestStepPath(int a_dir);  // 12-18: +1 the next saved path, -1 the previous one (opened)
     void RequestDeleteCam(int a_index);
     void RequestClear();
     void RequestPlay(int a_state);  // 1 play (from the start, or go on after a pause), 0 stop, -1 play / pause
@@ -222,7 +232,9 @@ namespace CamPath {
     // placement in it, as the Scene Camera's stage shots) and the partners as scene positions, so it plays the same wherever
     // that stage plays. It loops until the stage changes (the last camera's move settings take it back to camera 1).
     void RefreshScene();           // main thread: the scene the editor shows (the editor's tick and Drive call it)
-    void RequestSceneSave();       // the editor's path becomes this stage's scene path
+    // the editor's path becomes this stage's scene path (12-18: or, a_wholeAnimation, the path of every stage of this animation
+    // that has none of its own)
+    void RequestSceneSave(bool a_wholeAnimation = false);
     void RequestSceneOpen();       // this stage's scene path into the editor (around where the scene is now)
     void RequestSceneDelete();
     void RequestScenePlay();       // play this stage's scene path now (looping)

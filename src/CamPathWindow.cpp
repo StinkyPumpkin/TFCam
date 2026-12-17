@@ -732,6 +732,12 @@ namespace CamPathWindow {
             } else if (set.addKey && code == set.addKey) {
                 CamPath::RequestAddCam();
                 used = true;
+            } else if ((set.nextCamKey && code == set.nextCamKey) || (set.prevCamKey && code == set.prevCamKey)) {  // 12-18
+                CamPath::RequestStepCam(code == set.nextCamKey ? 1 : -1);
+                used = true;
+            } else if ((set.nextPathKey && code == set.nextPathKey) || (set.prevPathKey && code == set.prevPathKey)) {
+                CamPath::RequestStepPath(code == set.nextPathKey ? 1 : -1);
+                used = true;
             } else if (const int vk = VideoCapture::Get().key; vk && code == vk) {  // 0.18.0
                 VideoCapture::Toggle("video key");
                 used = true;

@@ -179,12 +179,16 @@
     // SexLab scene paths - only while a stage of your scene is known
     show($('sceneGroup'), !!S.sceneIn);
     if (S.sceneIn) {
-      $('sceneLabel').textContent = S.sceneLabel + (S.scenePlaying ? ' · its path plays (loops until the stage changes)' :
-        (S.sceneSaved ? ' · has a saved path' : ' · no saved path yet'));
+      $('sceneLabel').textContent = S.sceneLabel + (S.scenePlaying ? (S.sceneSavedAll ? ' · the animation’s path plays' : ' · its path plays (loops until the stage changes)') :
+        (S.sceneSaved ? (S.sceneSavedAll ? ' · plays the animation’s path' : ' · has a saved path') : ' · no saved path yet'));
       show($('btSceneOpen'), !!S.sceneSaved);
       show($('btScenePlay'), !!S.sceneSaved && !S.scenePlaying);
       show($('btSceneDel'), !!S.sceneSaved);
-      $('btSceneSave').textContent = S.sceneSaved ? 'Save this path over this stage’s path' : 'Save this path for this stage';
+      $('btSceneSave').textContent = S.sceneSaved && !S.sceneSavedAll ? 'Save this path over this stage’s path' : 'Save this path for this stage';
+      $('btSceneSaveAll').textContent = S.sceneSavedAll ? 'Save this path over the animation’s path' : 'Save this path for every stage of this animation';
+      $('btSceneOpen').textContent = S.sceneSavedAll ? 'Open the animation’s path to edit' : 'Open this stage’s path to edit';
+      $('btScenePlay').textContent = S.sceneSavedAll ? 'Play the animation’s path' : 'Play this stage’s path';
+      if (!sceneDelArmed) $('btSceneDel').textContent = S.sceneSavedAll ? 'Delete the animation’s path' : 'Delete this stage’s path';
       setOn($('tgSceneAuto'), S.sceneAuto !== false);
     }
     if (!busy) {
@@ -495,8 +499,8 @@
     }
     if (el.dataset.preset !== undefined) { setSpeed(el.dataset.preset); return; }
     if (el.id === 'btSceneDel') {   // a second click deletes (as Clear all cameras)
-      if (!sceneDelArmed) { sceneDelArmed = true; el.textContent = 'Click again to delete this stage’s path'; setTimeout(function () { sceneDelArmed = false; el.textContent = 'Delete this stage’s path'; }, 3000); return; }
-      sceneDelArmed = false; el.textContent = 'Delete this stage’s path'; cmd('sceneDelete'); return;
+      if (!sceneDelArmed) { var whose = S.sceneSavedAll ? 'the animation’s path' : 'this stage’s path'; sceneDelArmed = true; el.textContent = 'Click again to delete ' + whose; setTimeout(function () { sceneDelArmed = false; el.textContent = 'Delete ' + whose; }, 3000); return; }
+      sceneDelArmed = false; el.textContent = S.sceneSavedAll ? 'Delete the animation’s path' : 'Delete this stage’s path'; cmd('sceneDelete'); return;
     }
     if (el.id === 'btClear') {
       if (!clearArmed) { clearArmed = true; el.textContent = 'Click again to clear all ' + S.cams.length + ' cameras'; setTimeout(function () { clearArmed = false; el.textContent = 'Clear all cameras'; }, 3000); return; }
@@ -805,7 +809,7 @@
       videoStatus: 'not recording', fxStatus: 'idle', fixed: false, watching: false, lastEvent: '', openKey: '1', playKey: '', addKey: '', videoKey: '',
       saved: ['whiterun', 'Before clearing'], cams: cams,
       // #scene = in a SexLab scene (#scene,saved: its stage has a saved scene path)
-      sceneIn: has('scene'), sceneLabel: 'Missionary (Billyy) - stage 2', sceneSaved: has('saved'), scenePlaying: false, sceneAuto: true
+      sceneIn: has('scene'), sceneLabel: 'Missionary (Billyy) - stage 2', sceneSaved: has('saved') || has('anim'), sceneSavedAll: has('anim'), scenePlaying: false, sceneAuto: true
     };
     S.total = layout().total;
     if (has('cam')) sel = 1;

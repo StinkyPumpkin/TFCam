@@ -312,6 +312,8 @@ namespace SceneCam {
         PresetState s_preset;
         bool        s_placing = false;  // 0.15.0 "set cam pos": the middle mouse button saves the stage's shot
         float       s_mouseDY = 0.0f;   // 0.15.0: raw mouse Y since the last orbit frame (OnMouseMove)
+        float       s_mouseDX = 0.0f;   // 12-18: raw mouse X since the last orbit frame (turns the orbit round)
+        int         s_focus   = 0;      // 12-18: the orbit's focus, 0 = the middle (see FocusPoint)
 
         // Azimuth round from the player's front (+ = her right), elevation above the centre, distance, FOV.
         struct PresetDef {
@@ -850,8 +852,65 @@ namespace SceneCam {
             return true;
         }
 
+        // ---- 12-18: the focus - the scene's middle (0), or one body part of one of its actors ----------------------------
+        constexpr int kFocusParts[] = { CamPath::kBoneHead, CamPath::kBoneChest, CamPath::kBoneHips, CamPath::kBoneBum,
+            CamPath::kBoneGroin, CamPath::kBoneFeet };
+        constexpr int kFocusPartCount = static_cast<int>(std::size(kFocusParts));
+
+        // the actors the orbit is round, as OrbitTargetRaw picks them (scene > posed actor > player)
+        std::vector<ActorPtr> FocusActors() {
+            std::vector<ActorPtr> list;
+            if (s_cfg.orbitTarget != 1) {
+                for (auto& actor : SceneActors(false)) {
+                    if (actor->Get3D(false)) list.push_back(actor);
+                }
+                if (list.empty() && s_pose.id) {
+                    auto actor = s_pose.actor.get();
+                    if (actor && actor->Get3D(false)) list.push_back(std::move(actor));
+                }
+            }
+            if (list.empty()) {
+                if (auto* player = RE::PlayerCharacter::GetSingleton()) list.push_back(ActorPtr(player));
+            }
+            return list;
+        }
+
+        std::string FocusName(const std::vector<ActorPtr>& a_actors, int a_focus) {
+            if (a_focus <= 0) return "the middle";
+            const auto  idx  = static_cast<std::size_t>((a_focus - 1) / kFocusPartCount);
+            const auto* name = idx < a_actors.size() ? a_actors[idx]->GetName() : nullptr;
+            return std::format("{}'s {}", name && *name ? name : "?", CamPath::BoneName(kFocusParts[(a_focus - 1) % kFocusPartCount]));
+        }
+
+        // true = a body part is the focus and was found (a_out = it, a_floor = its actor's feet)
+        bool FocusPoint(RE::NiPoint3& a_out, std::string* a_what, float* a_floor) {
+            if (s_focus <= 0) return false;
+            const auto  actors = FocusActors();
+            const auto  idx    = static_cast<std::size_t>((s_focus - 1) / kFocusPartCount);
+            if (idx >= actors.size()) {  // the scene changed: back to the middle
+                s_focus = 0;
+                return false;
+            }
+            auto* actor = actors[idx].get();
+            if (!CamPath::BodyPartPoint(actor, kFocusParts[(s_focus - 1) % kFocusPartCount], a_out)) return false;
+            if (a_floor) *a_floor = actor->GetPosition().z;
+            if (a_what) *a_what = FocusName(actors, s_focus);
+            return true;
+        }
+
+        void StepFocus(int a_dir, std::string_view a_how) {
+            const auto actors = FocusActors();
+            const int  total  = 1 + static_cast<int>(actors.size()) * kFocusPartCount;
+            s_focus           = ((std::clamp(s_focus, 0, total - 1) + a_dir) % total + total) % total;
+            const auto what   = FocusName(actors, s_focus);
+            Event(std::format("focus: {} ({} of {}, {})", what, s_focus + 1, total, a_how));
+            Notify(std::format("Scene camera focus: {}", what).c_str());
+        }
+
         // 0.17.0: the orbit's target - the console selection with iOrbitTarget = 2 while one is picked, else as before.
+        // 12-18: a body part picked with the focus keys comes first.
         bool OrbitSubject(RE::NiPoint3& a_out, std::string* a_what, float* a_floor) {
+            if (FocusPoint(a_out, a_what, a_floor)) return true;
             if (s_cfg.orbitTarget == 2) {
                 if (auto ref = CamFocus::ConsoleRef(); ref && CamFocus::RefPoint(ref.get(), a_out, a_floor)) {
                     if (a_what) *a_what = "the console selection " + CamFocus::Describe(ref.get());
@@ -996,6 +1055,7 @@ namespace SceneCam {
             s_orbit.aim      = s_cfg.orbitAim;
             s_orbit.roll     = FreeCam::GetExtraRoll();  // 0.17.0: from wherever the last orbit's roll eased back to
             s_mouseDY        = 0.0f;
+            s_mouseDX        = 0.0f;
             s_mode           = TFCAM_API::kModeOrbit;
             s_autoOwnsFree   = false;  // the user took this free camera over: it stays on when an NPC pose ends
 
@@ -1607,6 +1667,11 @@ namespace SceneCam {
             }
             s_orbit.t += a_dt;
             s_orbit.az     = WrapPi(s_orbit.az + s_cfg.orbitSpeed * kDegToRad * a_dt);
+            // 12-18: mouse left / right turns the camera round the focus the way the view would turn (on top of Speed;
+            // with Speed 0 the orbit stays where the mouse leaves it)
+            if (const float dx = std::exchange(s_mouseDX, 0.0f); s_cfg.orbitMouseTurn && std::isfinite(dx)) {
+                s_orbit.az = WrapPi(s_orbit.az + dx * kOrbitTiltSens);
+            }
             // Breathing: +-orbitSway degrees (0.13.0; was a fixed 8) over three orbit periods.
             s_orbit.breath = std::fmod(s_orbit.breath + a_dt * std::fabs(s_cfg.orbitSpeed) / 3.0f, 360.0f);
             // 0.15.0 mouse tilt: the raw mouse Y moves the orbit the way the view would turn - mouse down (looking
@@ -1667,7 +1732,8 @@ namespace SceneCam {
         void DrivePreset(RE::FreeCameraState* a_fcs, float a_dt) {
             RE::NiPoint3 raw{};
             float        floor     = 0.0f;
-            const bool   haveFloor = OrbitTargetRaw(raw, nullptr, false, &floor);
+            // 12-18: a body part picked with the focus keys, else the scene's middle
+            const bool   haveFloor = FocusPoint(raw, nullptr, &floor) || OrbitTargetRaw(raw, nullptr, false, &floor);
             if (haveFloor) s_preset.target = Mix(s_preset.target, raw, ExpWeight(a_dt, kTargetHalfLife));
             const RE::NiPoint3 centre = s_preset.target;
 
@@ -1933,6 +1999,8 @@ namespace SceneCam {
         key(s_cfg.shotSaveKey);
         key(s_cfg.shotRecallKey);
         key(s_cfg.shotDeleteKey);
+        key(s_cfg.focusNextKey);
+        key(s_cfg.focusPrevKey);
         auto range = [](float& v, float lo, float hi, float def) { v = std::isfinite(v) ? std::clamp(v, lo, hi) : def; };
         range(s_cfg.orbitRadius, 30.0f, 500.0f, 120.0f);
         range(s_cfg.orbitHeight, -20.0f, 75.0f, 20.0f);
@@ -2085,8 +2153,10 @@ namespace SceneCam {
         return true;
     }
 
-    void OnMouseMove(float a_dy) {
-        if (s_mode == TFCAM_API::kModeOrbit) s_mouseDY += a_dy;
+    void OnMouseMove(float a_dx, float a_dy) {
+        if (s_mode != TFCAM_API::kModeOrbit) return;
+        s_mouseDY += a_dy;
+        s_mouseDX += a_dx;
     }
 
     bool OnShiftWheel(int a_dir) {
@@ -2125,6 +2195,8 @@ namespace SceneCam {
             DoRecall("hotkey");
         } else if (is(s_cfg.shotDeleteKey)) {
             DoDelete("hotkey");
+        } else if (is(s_cfg.focusNextKey) || is(s_cfg.focusPrevKey)) {  // 12-18
+            StepFocus(is(s_cfg.focusNextKey) ? 1 : -1, "hotkey");
         } else {
             return false;
         }

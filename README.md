@@ -154,8 +154,12 @@ starts in TFCam free-fly as usual). Page: **SKSE Menu Framework > TFCam > Scene 
   elevation the camera looks down from; `fOrbitHeight` in the ini), speed (negative = the other way) and FOV are
   settings. *Aim height* (-60..60 units) moves the point the orbit circles and looks at up or down, so the camera can
   frame faces or feet while the tilt stays the angle it looks down at. *Sway* (0..15 degrees, default 8 as before) is
-  how far the tilt slowly rises and falls; 0 keeps it level. While orbiting, WASD and the mouse do nothing and the mouse
-  wheel changes the radius. Turning it off leaves the camera where it is and puts your FOV back.
+  how far the tilt slowly rises and falls; 0 keeps it level. While orbiting: the mouse wheel changes the FOV, Shift +
+  wheel the radius, mouse up / down tilts the orbit and mouse left / right turns it round (*Mouse left / right turns the
+  orbit round*, `bOrbitMouseTurn`, on; with Speed 0 the camera stays where you turn it). WASD does nothing. The *Focus*
+  keys move what the orbit circles and looks at from the middle to one body part: each actor's head, chest, hips, bum,
+  groin and feet in turn, then back to the middle (the HUD names it; the preset views follow it too). Turning it off
+  leaves the camera where it is and puts your FOV back.
 - **Eye view** (your SexLab scene only) looks out of a partner's eyes. The mouse looks around up to 85 degrees each way,
   *Next partner* cycles through the partners, the mouse wheel changes the eye-view FOV. The partner's head is hidden and
   the near clip pulled in while it lasts; both are put back on every way out (off, partner change, scene end, free camera
@@ -178,8 +182,8 @@ starts in TFCam free-fly as usual). Page: **SKSE Menu Framework > TFCam > Scene 
   option. **This changes what happens for anyone who already has saved shots**: before 0.13.0 a saved shot only played
   when the free camera was already on. Turn the option off to get the old behaviour.
 
-Orbit, eye view and *Go to* turn TFCam free-fly on first when the free camera is off. All six keys (orbit, eye view,
-next partner, save, go to, delete) are **unset by default**; bind them on the page. SLUI (SexLab UI) drives the same
+Orbit, eye view and *Go to* turn TFCam free-fly on first when the free camera is off. All eight keys (orbit, eye view,
+next partner, save, go to, delete, next / previous focus) are **unset by default**; bind them on the page. SLUI (SexLab UI) drives the same
 functions through `RequestTFCamAPI(3)` (`src/TFCamAPI.h`; version 2 stays available unchanged for older SLUI builds).
 
 Stage keys: TFCam reads the scene and stage ids of your SexLab P+ thread through the Papyrus VM. P+ sets a new scene
@@ -226,9 +230,15 @@ Page: **SKSE Menu Framework > TFCam > Camera path** (keys) and **Image and video
 - **SexLab scene paths** (SexLab P+). In a scene the path menu has a *SexLab scene* part: *Save this path for this
   stage* keeps the cameras against the scene, not the world (relative to you, with your partners as scene positions),
   in `Data/SKSE/Plugins/TFCam/ScenePaths/`. That stage then plays its path wherever the scene runs, looping until you
-  change the stage - the last camera's move takes it back to camera 1. *Play stage paths by themselves*
-  (`bSceneAutoPlay`, on) starts it when the stage starts; *Open* puts its cameras in the editor; *Delete* asks for a
-  second click. Normal paths stay where you put them in the world.
+  change the stage - the last camera's move takes it back to camera 1. *Save this path for every stage of this
+  animation* keeps one path for the whole animation: every stage without a path of its own plays it, and it plays on
+  from stage to stage. A saved path made somewhere else can be opened in the scene and saved this way when its cameras
+  follow a pivot (*Follow* on). *Play stage paths by themselves* (`bSceneAutoPlay`, on) starts it when the stage
+  starts; *Open* puts its cameras in the editor; *Delete* asks for a second click. Normal paths stay where you put them
+  in the world.
+- **Keys** (page *Camera path*, all unset): *Next camera* / *Previous camera* go to the path's cameras in turn (Go
+  here, for editing); *Next saved path* / *Previous saved path* open the saved paths in the Open list's order. They
+  also work while the editor is open.
 - **Fixed camera.** *Fix the camera here* (path menu) ends the free camera and keeps its view while you play on with
   the normal controls; *The fixed camera turns to watch me* keeps the spot and turns to follow you.
 - **Image effects** (`[ImageFX]`, page *Image and video*): motion blur when the camera turns, zoom blur, lens distortion,
@@ -243,7 +253,7 @@ Page: **SKSE Menu Framework > TFCam > Camera path** (keys) and **Image and video
   frame, dropped frames) is in `TFCam.log`.
 
 Settings: `TFCam.ini` sections `[CameraPath]` (`iOpenWindowKey`, `iAddCameraKey`, `iPlayKey`, `iRecordKey`,
-`fSmoothness`, `fAimHeight`, `bShowPath`, `bPrismaEditor`, `bSceneAutoPlay`), `[ImageFX]` (`iMotionBlur`, `fShutter`,
+`iNextCameraKey`, `iPrevCameraKey`, `iNextPathKey`, `iPrevPathKey`, `fSmoothness`, `fAimHeight`, `bShowPath`, `bPrismaEditor`, `bSceneAutoPlay`), `[ImageFX]` (`iMotionBlur`, `fShutter`,
 `fLongestSmear`, `bZoomBlur`, `iLens`, `fDistortion`, `fFringe`, `fVignette`, `fStreaks`, `fStreakFrom`, `bCinemaBars`)
 and `[Video]` (`iKey`, `iHeight`, `iFps`, `iQuality`, `bSound`, `bWithCameraPath`, `sFolder`). All keys are unset by
 default.
@@ -278,6 +288,16 @@ default.
   the message now says which camera holds the path there and what to do. A pivot picked away from where its camera was
   made cannot carry that camera (there is no real offset); the editor says so when you pick it. Path files keep where
   each pivot was set as a new last column; older files are read as before.
+- *Camera path keys*: *Next camera* / *Previous camera* step through the path's cameras (Go here), and *Next saved
+  path* / *Previous saved path* open the saved paths one after another. Unset by default; they also work while the
+  editor is open.
+- *SexLab scene paths for a whole animation*: *Save this path for every stage of this animation* - one path that every
+  stage without its own plays, and that plays on from stage to stage. A saved path made somewhere else comes round the
+  scene when its cameras follow a pivot.
+- *Scene Camera focus*: two new keys step what the orbit (and the preset views) circle and look at from the middle to
+  one body part of each actor in turn - head, chest, hips, bum, groin, feet - and back.
+- *Scene Camera orbit*: mouse left / right now turns the orbit round (as mouse up / down tilts it); with Speed 0 it
+  stays where you turn it. *Mouse left / right turns the orbit round* (`[SceneCam] bOrbitMouseTurn`, on) switches it off.
 
 **0.20.0**
 - *Archer camera*: new defaults - further out, lower and with darker corners (the values tuned in game).

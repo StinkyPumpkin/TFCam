@@ -205,6 +205,7 @@ namespace CamPath {
         // 11-14 round 13: the player's SexLab scene for the window (s_lock; filled on the main thread)
         bool        s_sceneIn    = false;
         bool        s_sceneSaved = false;
+        bool        s_sceneSavedAll = false;  // 12-18: what this stage plays is the whole animation's path
         bool        s_pubScene   = false;
         std::string s_sceneLabel;
 
@@ -1507,6 +1508,8 @@ namespace CamPath {
             bool                    in = false;  // a stage of the player's scene is known
             std::string             key;         // scene id | stage id | the player's position
             std::string             label;
+            std::string             animKey;     // 12-18: scene id | all | the player's position - one path for every stage
+            std::string             animLabel;
             RE::NiPoint3            anchor{};
             float                   heading = 0.0f;
             std::vector<RE::FormID> actorIDs;    // the scene's positions in order
@@ -1519,6 +1522,8 @@ namespace CamPath {
             s.in       = true;
             s.key      = std::format("{}|{}|{}", sc.sceneId, sc.stageId, sc.playerSlot);
             s.label    = std::format("{} - stage {}", sc.sceneName.empty() ? sc.sceneId : sc.sceneName, sc.stageId);
+            s.animKey  = std::format("{}|all|{}", sc.sceneId, sc.playerSlot);
+            s.animLabel = sc.sceneName.empty() ? sc.sceneId : sc.sceneName;
             s.anchor   = player->GetPosition();
             s.heading  = player->GetAngleZ();
             s.actorIDs = sc.actorIDs;
@@ -1537,24 +1542,33 @@ namespace CamPath {
             return ScenePathsDir() / (f + ".tsv");
         }
 
-        // a stage has a saved scene path: checked again only when the stage changes (or after a save / delete)
+        // The scene path this stage plays: 0 none, 1 its own (this stage), 2 the animation's (every stage, 12-18) - a stage's
+        // own path wins. Checked again only when the stage changes (or after a save / delete: s_savedCheckKey cleared)
+        constexpr int kSceneNone = 0, kSceneStage = 1, kSceneAnim = 2;
         std::string s_savedCheckKey;
-        bool        s_savedCheck = false;
-        bool SceneSaved(const std::string& a_key) {
-            if (a_key.empty()) return false;
-            if (a_key != s_savedCheckKey) {
-                s_savedCheckKey = a_key;
+        int         s_savedCheck = kSceneNone;
+        int SceneHas(const SceneNow& a_s) {
+            if (!a_s.in || a_s.key.empty()) return kSceneNone;
+            if (a_s.key != s_savedCheckKey) {
+                s_savedCheckKey = a_s.key;
                 std::error_code ec;
-                s_savedCheck = std::filesystem::exists(SceneFile(a_key), ec);
+                s_savedCheck = std::filesystem::exists(SceneFile(a_s.key), ec)       ? kSceneStage :
+                               std::filesystem::exists(SceneFile(a_s.animKey), ec) ? kSceneAnim :
+                                                                                       kSceneNone;
             }
             return s_savedCheck;
         }
+        bool SceneSaved(const SceneNow& a_s) { return SceneHas(a_s) != kSceneNone; }
+        std::filesystem::path SceneFileNow(const SceneNow& a_s) {  // the file this stage plays (SceneHas first)
+            return SceneFile(SceneHas(a_s) == kSceneAnim ? a_s.animKey : a_s.key);
+        }
         void PublishScene(const SceneNow& a_s) {
-            const bool saved = SceneSaved(a_s.key);
+            const int has = SceneHas(a_s);
             std::scoped_lock lock(s_lock);
-            s_sceneIn    = a_s.in;
-            s_sceneLabel = a_s.label;
-            s_sceneSaved = saved;
+            s_sceneIn       = a_s.in;
+            s_sceneLabel    = a_s.label;
+            s_sceneSaved    = has != kSceneNone;
+            s_sceneSavedAll = has == kSceneAnim;
         }
 
         // world -> against the scene's spot (positions, headings), the partners as scene positions, no area
@@ -1604,18 +1618,24 @@ namespace CamPath {
             return out;
         }
 
+        std::string s_scenePlayFile;  // 12-18: the scene path file that is playing (a whole animation's plays on over its stages)
+
         bool PlayScene(RE::FreeCameraState* a_fcs, const SceneNow& a_s, std::string_view a_why) {
             std::vector<Cam> cams;
             bool             follow = false, loop = false;
-            if (!a_s.in || !ReadFile(SceneFile(a_s.key), cams, follow, loop) || cams.size() < 2) {
+            const bool       anim = SceneHas(a_s) == kSceneAnim;
+            const auto       file = SceneFileNow(a_s);
+            if (!a_s.in || !ReadFile(file, cams, follow, loop) || cams.size() < 2) {
                 Event(std::format("scene path ({}): none saved for {}", a_why, a_s.in ? a_s.label : std::string("- no scene stage known")));
                 return false;
             }
             const auto world = FromScene(cams, a_s);
             if (s_play.on) EndPlay(a_why);
             if (!StartPlay(a_fcs, a_why, 0, true, 1.0f, &world)) return false;
-            Event(std::format("scene path plays for {} - {} cameras, looping until the stage changes", a_s.label, world.size()));
-            Notify("Scene path: " + a_s.label);
+            s_scenePlayFile = file.string();
+            Event(std::format("scene path plays for {} - {} cameras, {}", a_s.label, world.size(),
+                anim ? "the whole animation's path, looping until the scene ends" : "looping until the stage changes"));
+            Notify("Scene path: " + (anim ? a_s.animLabel + " (every stage)" : a_s.label));
             return true;
         }
 
@@ -1628,8 +1648,15 @@ namespace CamPath {
             const auto sc = ReadScene();
             if (sc.key != s_sceneSeenKey) {
                 s_sceneSeenKey = sc.key;
-                if (s_play.on && s_play.scene) EndPlay(sc.in ? "the stage changed" : "the scene ended");
-                s_sceneWant = sc.in && s_settings.sceneAutoPlay && SceneSaved(sc.key) ? sc.key : std::string();
+                // 12-18: the whole animation's path plays on into the next stage when that stage has no path of its own
+                const bool same = sc.in && s_play.on && s_play.scene && SceneHas(sc) == kSceneAnim &&
+                                  SceneFileNow(sc).string() == s_scenePlayFile;
+                if (same) {
+                    Event(std::format("{}: the animation's scene path plays on", sc.label));
+                } else if (s_play.on && s_play.scene) {
+                    EndPlay(sc.in ? "the stage changed" : "the scene ended");
+                }
+                s_sceneWant = !same && sc.in && s_settings.sceneAutoPlay && SceneSaved(sc) ? sc.key : std::string();
                 PublishScene(sc);
             }
             if (!s_sceneWant.empty() && s_sceneWant == sc.key && a_driving && !s_play.on && !s_pendingPlay && !s_rec.on) {
@@ -1847,14 +1874,16 @@ namespace CamPath {
             Notify(std::format("Camera {} moved here", a_i + 1));
         }
 
-        void GoToCam(int a_i, RE::FreeCameraState* a_fcs) {
+        int s_stepAt = -1;  // 12-18: the camera Go here / the Next and Previous camera keys went to last (main thread)
+
+        bool GoToCam(int a_i, RE::FreeCameraState* a_fcs) {
             Cam        c;
             bool       follow;
             int        kind;
             RE::FormID ref;
             {
                 std::scoped_lock lock(s_lock);
-                if (a_i < 0 || a_i >= static_cast<int>(s_cams.size())) return;
+                if (a_i < 0 || a_i >= static_cast<int>(s_cams.size())) return false;
                 c      = s_cams[a_i];
                 follow = s_follow;
                 kind   = c.pivotKind;
@@ -1865,7 +1894,7 @@ namespace CamPath {
                 if (!CamPlaysHere(c, a_i, follow, SpaceHere(), log, hud)) {
                     Event(log + " (the camera stays here)");
                     Notify(hud);
-                    return;
+                    return false;
                 }
             }
             if (s_play.on) EndPlay("go to a camera");
@@ -1883,8 +1912,38 @@ namespace CamPath {
             SetFOV(c.fov);
             FreeCam::SetRollRadians(c.roll);
             FreeCam::SetExtraRoll(0.0f);
+            s_stepAt = a_i;
             Event(std::format("the camera went to camera {}", a_i + 1));
+            return true;
         }
+
+        // 12-18: the Next / Previous camera keys - Go here on the camera after / before the one the path is at (playing or
+        // paused), else the one last gone to; from none: the first / the last
+        void StepCam(int a_dir, std::string_view a_how) {
+            LoadOnce();
+            auto* fcs = CurrentFreeCam();
+            if (!fcs) {
+                Notify("Camera path: turn the free camera on to go through the cameras");
+                return;
+            }
+            int n;
+            {
+                std::scoped_lock lock(s_lock);
+                n = static_cast<int>(s_cams.size());
+            }
+            if (n == 0) {
+                Notify("Camera path: no cameras yet");
+                return;
+            }
+            const int from = s_play.on ? s_play.k : s_stepAt;
+            const int to   = from < 0 || from >= n ? (a_dir > 0 ? 0 : n - 1) : ((from + a_dir) % n + n) % n;
+            if (GoToCam(to, fcs)) {
+                Event(std::format("{} camera: {} of {} ({})", a_dir > 0 ? "next" : "previous", to + 1, n, a_how));
+                Notify(std::format("Camera {} of {}", to + 1, n));
+            }
+        }
+
+        void StepPath(int a_dir, std::string_view a_how);  // 12-18, below RequestSaveAs
 
         // What the free camera points at: an actor within a few degrees of the middle of the screen (nearest to the
         // aim line), else the first object a ray from the camera hits.
@@ -2049,7 +2108,7 @@ namespace CamPath {
         if (!std::isfinite(s.aimHeight)) s.aimHeight = 0.0f;
         s.smoothness = std::clamp(s.smoothness, 0.0f, 1.0f);
         s.aimHeight  = std::clamp(s.aimHeight, -60.0f, 60.0f);
-        for (int* k : { &s.openKey, &s.addKey, &s.playKey, &s.recordKey }) {
+        for (int* k : { &s.openKey, &s.addKey, &s.playKey, &s.recordKey, &s.prevCamKey, &s.nextCamKey, &s.prevPathKey, &s.nextPathKey }) {
             if (*k < 0 || *k > 0xFF) *k = 0;
         }
     }
@@ -2194,6 +2253,17 @@ namespace CamPath {
             Toggle(-1, "play key");
             return true;
         }
+        // 12-18: through the path's cameras and through the saved paths
+        if (is(s_settings.nextCamKey) || is(s_settings.prevCamKey)) {
+            const int dir = is(s_settings.nextCamKey) ? 1 : -1;
+            Queue([dir] { StepCam(dir, "key"); });
+            return true;
+        }
+        if (is(s_settings.nextPathKey) || is(s_settings.prevPathKey)) {
+            const int dir = is(s_settings.nextPathKey) ? 1 : -1;
+            Queue([dir] { StepPath(dir, "key"); });
+            return true;
+        }
         if (is(VideoCapture::Get().key)) {  // 0.18.0
             VideoCapture::Toggle("video key");
             return true;
@@ -2274,6 +2344,7 @@ namespace CamPath {
         s.sceneIn      = s_sceneIn;      // 11-14 round 13
         s.sceneLabel   = s_sceneLabel;
         s.sceneSaved   = s_sceneSaved;
+        s.sceneSavedAll = s_sceneSavedAll;  // 12-18
         s.scenePlaying = s_pubScene;
         const int nc = static_cast<int>(s_cams.size());
         for (int k = 0; k < nc; ++k) {
@@ -2431,6 +2502,8 @@ namespace CamPath {
 
     const char* BoneName(int a_bone) { return kBoneNames[std::clamp(a_bone, 0, kBoneCount - 1)]; }
 
+    bool BodyPartPoint(RE::TESObjectREFR* a_ref, int a_bone, RE::NiPoint3& a_out) { return BonePoint(a_ref, a_bone, a_out); }
+
     void RequestSeek(float a_seconds) {
         Queue([a_seconds] { SeekNow(a_seconds); });
     }
@@ -2571,54 +2644,123 @@ namespace CamPath {
         });
     }
 
-    void RequestLoad(std::string a_name) {
-        Queue([name = CleanName(std::move(a_name))] {
+    namespace {
+        bool OpenNamed(const std::string& a_name) {  // main thread
             if (s_play.on) EndPlay("another path was opened");
             if (s_rec.on) StopRecord("another path was opened");
             {
                 std::scoped_lock lock(s_lock);
-                if (!ReadLocked(name)) {
-                    EventLocked(std::format("opening \"{}\" failed", name));
-                    return;
+                if (!ReadLocked(a_name)) {
+                    EventLocked(std::format("opening \"{}\" failed", a_name));
+                    return false;
                 }
-                s_name = name;
-                EventLocked(std::format("opened \"{}\" - {} camera(s)", name, s_cams.size()));
+                s_name   = a_name;
+                s_stepAt = -1;
+                EventLocked(std::format("opened \"{}\" - {} camera(s)", a_name, s_cams.size()));
             }
             SaveCurrentSoon();
-        });
+            return true;
+        }
+
+        // 12-18: the Next / Previous path keys open the saved path after / before the open one, in the Open list's order
+        void StepPath(int a_dir, std::string_view a_how) {
+            LoadOnce();
+            std::string name;
+            int         at = 0, count = 0;
+            {
+                std::scoped_lock lock(s_lock);
+                RefreshSavedLocked();
+                count = static_cast<int>(s_savedPaths.size());
+                if (count > 0) {
+                    const auto it   = std::find(s_savedPaths.begin(), s_savedPaths.end(), s_name);
+                    const int  from = it == s_savedPaths.end() ? (a_dir > 0 ? -1 : count) : static_cast<int>(it - s_savedPaths.begin());
+                    at              = ((from + a_dir) % count + count) % count;
+                    name            = s_savedPaths[at];
+                }
+            }
+            if (count == 0) {
+                Notify("Camera path: no saved paths yet");
+                return;
+            }
+            if (!OpenNamed(name)) {
+                Notify("Camera path: opening " + name + " failed");
+                return;
+            }
+            Event(std::format("{} path: {} of {} ({})", a_dir > 0 ? "next" : "previous", at + 1, count, a_how));
+            Notify(std::format("Camera path {} of {}: {}", at + 1, count, name));
+        }
+    }
+
+    void RequestLoad(std::string a_name) {
+        Queue([name = CleanName(std::move(a_name))] { OpenNamed(name); });
+    }
+
+    void RequestStepCam(int a_dir) {
+        Queue([a_dir] { StepCam(a_dir < 0 ? -1 : 1, "the editor"); });
+    }
+
+    void RequestStepPath(int a_dir) {
+        Queue([a_dir] { StepPath(a_dir < 0 ? -1 : 1, "the editor"); });
     }
 
     // ---- 11-14 round 13: SexLab scene paths (see CamPath.h) ----------------------------------------------------------------
     void RefreshScene() { PublishScene(ReadScene()); }
 
-    void RequestSceneSave() {
-        Queue([] {
+    void RequestSceneSave(bool a_wholeAnimation) {
+        Queue([a_wholeAnimation] {
             const auto sc = ReadScene();
             if (!sc.in) {
                 Notify("Scene path: start a SexLab scene first (its stage must be known)");
                 return;
             }
             std::vector<Cam> cams;
+            bool             follow;
             {
                 std::scoped_lock lock(s_lock);
-                cams = s_cams;
+                cams   = s_cams;
+                follow = s_follow;
             }
             if (cams.size() < 2) {
                 Notify("Scene path: add at least 2 cameras first");
                 return;
             }
-            int        positions = 0;
-            const auto local     = ToScene(cams, sc, positions);
-            if (!WriteFile(SceneFile(sc.key), local, false, true)) {
-                Event(std::format("scene path for {}: saving failed", sc.label));
+            // 12-18: a saved path made somewhere else comes round the scene first - each camera its pivot carries (Follow)
+            // is placed round that pivot as it is now, as Play would; one that only plays where it was made stops the save
+            const auto here = SpaceHere();
+            for (int i = 0; i < static_cast<int>(cams.size()); ++i) {
+                auto&       c = cams[i];
+                std::string log, hud;
+                if (!CamPlaysHere(c, i, follow, here, log, hud)) {
+                    Event("scene path not saved: " + log);
+                    Notify(hud);
+                    return;
+                }
+                RE::NiPoint3 p{};
+                float        h = 0.0f;
+                if (follow && PivotMeasuredWithCam(c) && PivotRaw(c.pivotKind, c.pivotRef, p, h, nullptr)) {
+                    c.pos          = p + RotZ(RotZ(c.pos - c.pivotPos, -c.pivotHeading), h);
+                    c.yaw          = WrapPi(c.yaw - c.pivotHeading + h);
+                    c.pivotPos     = p;
+                    c.pivotHeading = h;
+                    c.space        = here;
+                    c.pivotSpace   = here;
+                }
+            }
+            int         positions = 0;
+            const auto  local     = ToScene(cams, sc, positions);
+            const auto& key       = a_wholeAnimation ? sc.animKey : sc.key;
+            const auto  what      = a_wholeAnimation ? sc.animLabel + " (every stage)" : sc.label;
+            if (!WriteFile(SceneFile(key), local, false, true)) {
+                Event(std::format("scene path for {}: saving failed", what));
                 Notify("Scene path: saving failed");
                 return;
             }
-            s_savedCheckKey = sc.key;
-            s_savedCheck    = true;
+            s_savedCheckKey.clear();  // checked again
             PublishScene(sc);
-            Event(std::format("scene path saved for {} ({}) - {} cameras, {} pivot(s) kept as scene positions", sc.label, sc.key, local.size(), positions));
-            Notify("Scene path saved: " + sc.label);
+            Event(std::format("scene path saved for {} ({}) - {} cameras, {} pivot(s) kept as scene positions", what, key, local.size(), positions));
+            Notify(a_wholeAnimation && SceneHas(sc) == kSceneStage ?
+                       "Scene path saved: " + what + " - this stage keeps its own" :
+                       "Scene path saved: " + what);
         });
     }
 
@@ -2627,7 +2769,7 @@ namespace CamPath {
             const auto       sc = ReadScene();
             std::vector<Cam> cams;
             bool             follow = false, loop = false;
-            if (!sc.in || !ReadFile(SceneFile(sc.key), cams, follow, loop)) {
+            if (!sc.in || !ReadFile(SceneFileNow(sc), cams, follow, loop)) {
                 Notify(sc.in ? "Scene path: none saved for this stage" : "Scene path: start a SexLab scene first");
                 return;
             }
@@ -2652,13 +2794,14 @@ namespace CamPath {
             const auto sc = ReadScene();
             if (!sc.in) return;
             std::error_code ec;
-            const bool      gone = std::filesystem::remove(SceneFile(sc.key), ec);
-            s_savedCheckKey      = sc.key;
-            s_savedCheck         = false;
+            const bool      anim = SceneHas(sc) == kSceneAnim;  // 12-18: the path this stage plays
+            const bool      gone = std::filesystem::remove(SceneFileNow(sc), ec);
+            s_savedCheckKey.clear();
             if (s_play.on && s_play.scene) EndPlay("its scene path was deleted");
             PublishScene(sc);
-            Event(std::format("scene path for {}: {}", sc.label, gone ? "deleted" : "there was none"));
-            Notify(gone ? "Scene path deleted: " + sc.label : std::string("Scene path: none saved for this stage"));
+            const auto what = anim ? sc.animLabel + " (every stage)" : sc.label;
+            Event(std::format("scene path for {}: {}", what, gone ? "deleted" : "there was none"));
+            Notify(gone ? "Scene path deleted: " + what : std::string("Scene path: none saved for this stage"));
         });
     }
 

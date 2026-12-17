@@ -379,6 +379,10 @@ namespace FreeCamMenu {
         WriteINIInt("CameraPath", "iAddCameraKey", c.addKey);
         WriteINIInt("CameraPath", "iPlayKey", c.playKey);
         WriteINIInt("CameraPath", "iRecordKey", c.recordKey);
+        WriteINIInt("CameraPath", "iPrevCameraKey", c.prevCamKey);
+        WriteINIInt("CameraPath", "iNextCameraKey", c.nextCamKey);
+        WriteINIInt("CameraPath", "iPrevPathKey", c.prevPathKey);
+        WriteINIInt("CameraPath", "iNextPathKey", c.nextPathKey);
         WriteINIFloat("CameraPath", "fSmoothness", c.smoothness);
         WriteINIFloat("CameraPath", "fAimHeight", c.aimHeight);
         WriteINIInt("CameraPath", "bShowPath", c.showPath ? 1 : 0);
@@ -511,6 +515,9 @@ namespace FreeCamMenu {
         WriteINIInt("SceneCam", "iSceneShotSaveKey", sc.shotSaveKey);
         WriteINIInt("SceneCam", "iSceneShotRecallKey", sc.shotRecallKey);
         WriteINIInt("SceneCam", "iSceneShotDeleteKey", sc.shotDeleteKey);
+        WriteINIInt("SceneCam", "iSceneFocusNextKey", sc.focusNextKey);
+        WriteINIInt("SceneCam", "iSceneFocusPrevKey", sc.focusPrevKey);
+        WriteINIInt("SceneCam", "bOrbitMouseTurn", sc.orbitMouseTurn ? 1 : 0);
         WriteINIFloat("SceneCam", "fOrbitRadius", sc.orbitRadius);
         WriteINIFloat("SceneCam", "fOrbitHeight", sc.orbitHeight);
         WriteINIFloat("SceneCam", "fOrbitSpeed", sc.orbitSpeed);
@@ -1056,6 +1063,8 @@ namespace FreeCamMenu {
         changed |= KeyBindField("scSave", "Save camera shot", &sc.shotSaveKey);
         changed |= KeyBindField("scRecall", "Go to saved shot", &sc.shotRecallKey);
         changed |= KeyBindField("scDelete", "Delete saved shot", &sc.shotDeleteKey);
+        changed |= KeyBindField("scFocusNext", "Focus: next body part", &sc.focusNextKey);
+        changed |= KeyBindField("scFocusPrev", "Focus: previous body part", &sc.focusPrevKey);
 
         ImGuiMCP::SeparatorText("Orbit");
         ImGuiMCP::SetNextItemWidth(200.0f);
@@ -1074,6 +1083,7 @@ namespace FreeCamMenu {
         changed |= ImGuiMCP::SliderFloat("Roll (degrees)##scRoll", &sc.orbitRoll, -90.0f, 90.0f, "%.0f");
         ImGuiMCP::SetNextItemWidth(200.0f);
         changed |= ImGuiMCP::SliderFloat("Roll speed (degrees/s)##scRollSpeed", &sc.orbitRollSpeed, -90.0f, 90.0f, "%.0f");
+        changed |= ImGuiMCP::Checkbox("Mouse left / right turns the orbit round##scMouseTurn", &sc.orbitMouseTurn);  // 12-18
         {
             static const char* targets[] = { "Auto (scene actors, else the posed actor, else you)", "You only",
                 "The reference picked in the console (else auto)" };
@@ -1089,7 +1099,9 @@ namespace FreeCamMenu {
             "(the tilt stays the angle the camera looks down at). Sway: how far the tilt slowly rises and falls (0 = "
             "none). Roll tilts the picture (a Dutch angle); Roll speed keeps it turning while it orbits (0 = it stays at "
             "the roll). While orbiting: mouse wheel = FOV, Shift + wheel = radius, mouse up / down tilts the orbit (up to a "
-            "top view, down to looking up from below, never under the floor). WASD does nothing. Console target: open the "
+            "top view, down to looking up from below, never under the floor), mouse left / right turns it round (set "
+            "Speed to 0 to leave it where you turn it). The focus keys move what it circles from the middle to a body "
+            "part: each actor's head, chest, hips, bum, groin and feet in turn. WASD does nothing. Console target: open the "
             "console, click an NPC or object, close the console - the orbit circles it (a walking NPC is followed).");
 
         ImGuiMCP::SeparatorText("Eye view");
@@ -1154,6 +1166,10 @@ namespace FreeCamMenu {
         changed |= KeyBindField("cpAddKey", "Add camera here", &cp.addKey);
         changed |= KeyBindField("cpPlayKey", "Play / pause", &cp.playKey);
         changed |= KeyBindField("cpRecordKey", "Record manual path (start / stop)", &cp.recordKey);
+        changed |= KeyBindField("cpNextCamKey", "Next camera (go there)", &cp.nextCamKey);
+        changed |= KeyBindField("cpPrevCamKey", "Previous camera (go there)", &cp.prevCamKey);
+        changed |= KeyBindField("cpNextPathKey", "Next saved path (open it)", &cp.nextPathKey);
+        changed |= KeyBindField("cpPrevPathKey", "Previous saved path (open it)", &cp.prevPathKey);
 
         if (changed) {
             CamPath::Clamp();
@@ -1632,6 +1648,9 @@ namespace FreeCamMenu {
           << "\n; Saved shots: per scene stage (in your scene) or per pose (a pose SLUI started)\n"
           << "iSceneShotSaveKey=" << sc.shotSaveKey << "\niSceneShotRecallKey=" << sc.shotRecallKey
           << "\niSceneShotDeleteKey=" << sc.shotDeleteKey
+          << "\n; 12-18: step the orbit's focus: the middle, then each actor's head, chest, hips, bum, groin, feet\n"
+          << "iSceneFocusNextKey=" << sc.focusNextKey << "\niSceneFocusPrevKey=" << sc.focusPrevKey
+          << "\n; mouse left / right turns the orbit round its focus (1 = on)\nbOrbitMouseTurn=" << (sc.orbitMouseTurn ? 1 : 0)
           << "\n; Orbit: radius 30..500 units, height = tilt -20..75 degrees, speed -90..90 degrees/s (sign = direction), FOV 20..120\n"
           << "fOrbitRadius=" << fl(sc.orbitRadius) << "\nfOrbitHeight=" << fl(sc.orbitHeight)
           << "\nfOrbitSpeed=" << fl(sc.orbitSpeed) << "\nfOrbitFOV=" << fl(sc.orbitFOV)
@@ -1744,6 +1763,9 @@ namespace FreeCamMenu {
             sc.shotSaveKey    = readInt("SceneCam", "iSceneShotSaveKey", def.shotSaveKey);
             sc.shotRecallKey  = readInt("SceneCam", "iSceneShotRecallKey", def.shotRecallKey);
             sc.shotDeleteKey  = readInt("SceneCam", "iSceneShotDeleteKey", def.shotDeleteKey);
+            sc.focusNextKey   = readInt("SceneCam", "iSceneFocusNextKey", def.focusNextKey);
+            sc.focusPrevKey   = readInt("SceneCam", "iSceneFocusPrevKey", def.focusPrevKey);
+            sc.orbitMouseTurn = readInt("SceneCam", "bOrbitMouseTurn", def.orbitMouseTurn ? 1 : 0) != 0;
             sc.orbitRadius    = readFloat("SceneCam", "fOrbitRadius", def.orbitRadius);
             sc.orbitHeight    = readFloat("SceneCam", "fOrbitHeight", def.orbitHeight);
             sc.orbitSpeed     = readFloat("SceneCam", "fOrbitSpeed", def.orbitSpeed);
@@ -1851,6 +1873,10 @@ namespace FreeCamMenu {
             c.addKey     = readInt("CameraPath", "iAddCameraKey", cd.addKey);
             c.playKey    = readInt("CameraPath", "iPlayKey", cd.playKey);
             c.recordKey  = readInt("CameraPath", "iRecordKey", cd.recordKey);
+            c.prevCamKey  = readInt("CameraPath", "iPrevCameraKey", cd.prevCamKey);
+            c.nextCamKey  = readInt("CameraPath", "iNextCameraKey", cd.nextCamKey);
+            c.prevPathKey = readInt("CameraPath", "iPrevPathKey", cd.prevPathKey);
+            c.nextPathKey = readInt("CameraPath", "iNextPathKey", cd.nextPathKey);
             c.smoothness = readFloat("CameraPath", "fSmoothness", cd.smoothness);
             c.aimHeight  = readFloat("CameraPath", "fAimHeight", cd.aimHeight);
             c.showPath   = readInt("CameraPath", "bShowPath", cd.showPath ? 1 : 0) != 0;
