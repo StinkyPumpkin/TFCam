@@ -330,19 +330,21 @@ namespace CamPath {
                 out << "# TFCam camera path v3 - tab separated. pivot: - - follow loop (no pivot for new cameras since 10-29)\n"
                        "# cam: x y z yaw pitch roll fov | pivot x y z heading known | look wait blur strength | move time "
                        "smooth turns way zoom | pivot kind formID | bend side up | bone shake crash | slow at speed "
-                       "length world | elastic sling slowCamera | curve on x1 y1 x2 y2 | dolly | where (11-13: I/W:plugin|id, - = unknown)\n";
+                       "length world | elastic sling slowCamera | curve on x1 y1 x2 y2 | dolly | where (11-13: I/W:plugin|id, - = unknown) "
+                       "| where the pivot was measured (12-18, same form)\n";
                 out << std::format("pivot\t-1\t00000000\t{}\t{}\n", a_follow ? 1 : 0, a_loop ? 1 : 0);
                 for (const auto& c : a_cams) {
                     out << std::format("cam\t{:.3f}\t{:.3f}\t{:.3f}\t{:.5f}\t{:.5f}\t{:.5f}\t{:.2f}\t{:.3f}\t{:.3f}\t{:.3f}\t{:.5f}\t{}"
                                        "\t{}\t{:.2f}\t{}\t{:.2f}\t{}\t{:.2f}\t{}\t{}\t{}\t{}\t{}\t{:08X}\t{:.3f}\t{:.3f}"
                                        "\t{}\t{:.3f}\t{}\t{}\t{:.3f}\t{:.3f}\t{:.3f}\t{}\t{:.3f}\t{:.3f}\t{}"
-                                       "\t{}\t{:.3f}\t{:.3f}\t{:.3f}\t{:.3f}\t{:.3f}\t{}\n",
+                                       "\t{}\t{:.3f}\t{:.3f}\t{:.3f}\t{:.3f}\t{:.3f}\t{}\t{}\n",
                         c.pos.x, c.pos.y, c.pos.z, c.yaw, c.pitch, c.roll, c.fov, c.pivotPos.x, c.pivotPos.y, c.pivotPos.z,
                         c.pivotHeading, c.havePivot ? 1 : 0, c.look, c.wait, c.blur ? 1 : 0, c.blurStrength, c.move, c.time,
                         c.smooth ? 1 : 0, c.turns, c.way, c.zoomTrick ? 1 : 0, c.pivotKind, c.pivotRef, c.bendSide, c.bendUp,
                         c.bone, c.shake, c.crashZoom ? 1 : 0, c.slowMo ? 1 : 0, c.slowAt, c.slowSpeed, c.slowLength,
                         c.slowWorld ? 1 : 0, c.elastic, c.sling, c.slowCamera ? 1 : 0, c.curveOn ? 1 : 0, c.curveX1,
-                        c.curveY1, c.curveX2, c.curveY2, c.dolly, c.space.empty() ? std::string("-") : c.space);
+                        c.curveY1, c.curveX2, c.curveY2, c.dolly, c.space.empty() ? std::string("-") : c.space,
+                        c.pivotSpace.empty() ? std::string("-") : c.pivotSpace);
                 }
             }
             std::filesystem::rename(tmp, file, ec);
@@ -422,10 +424,19 @@ namespace CamPath {
                 if (n >= 43) {
                     std::size_t at = 0;
                     for (int tabs = 0; tabs < 44 && at != std::string::npos; ++tabs) at = line.find('\t', at == 0 ? 0 : at + 1);
+                    auto place = [](std::string a_sp) {
+                        return a_sp != "-" && a_sp.size() > 2 && (a_sp[0] == 'I' || a_sp[0] == 'W') && a_sp[1] == ':' ? a_sp : std::string();
+                    };
                     if (at != std::string::npos) {
                         std::string sp = line.substr(at + 1);
-                        if (const auto t = sp.find('\t'); t != std::string::npos) sp.resize(t);
-                        if (sp != "-" && sp.size() > 2 && (sp[0] == 'I' || sp[0] == 'W') && sp[1] == ':') c.space = sp;
+                        std::string pivSp;  // 12-18: the 45th field, where the pivot was measured
+                        if (const auto t = sp.find('\t'); t != std::string::npos) {
+                            pivSp = sp.substr(t + 1);
+                            sp.resize(t);
+                            if (const auto t2 = pivSp.find('\t'); t2 != std::string::npos) pivSp.resize(t2);
+                        }
+                        c.space      = place(sp);
+                        c.pivotSpace = place(pivSp);
                     }
                 }
                 cams.push_back(c);
@@ -591,6 +602,56 @@ namespace CamPath {
                 if (a_bone != kBoneMiddle && player) BonePoint(player, a_bone, *a_aim);
             }
             return true;
+        }
+
+        // ---- 2026-12-18: which cameras may play away from where they were made -------------------------------------------
+        // A camera that rides its pivot (Follow) is placed round that pivot as it is now, so where it was made does not
+        // matter - as long as the pivot is here and its offset is real (the pivot was measured in the camera's own place).
+        constexpr float kNearPivot = 3000.0f;  // an older camera (no place saved for its pivot): measured beside it if this near
+
+        bool PivotMeasuredWithCam(const Cam& a_c) {
+            if (!a_c.havePivot || a_c.pivotKind < 0) return false;
+            if (!a_c.pivotSpace.empty()) return a_c.space.empty() || a_c.pivotSpace == a_c.space;
+            return Length(a_c.pos - a_c.pivotPos) <= kNearPivot;
+        }
+
+        // the pivot itself is here (PivotRaw would fall back to you for a picked one that is not). Main thread
+        bool PivotHere(const Cam& a_c) {
+            if (a_c.pivotKind == 0) return true;
+            if (a_c.pivotKind == 2) {
+                const auto& sc = SceneTracker::GetPlayerScene();
+                if (!sc.inScene || a_c.pivotRef >= sc.actors.size()) return false;
+                auto actor = sc.actors[a_c.pivotRef].get();
+                return actor && actor->Get3D();
+            }
+            if (a_c.pivotKind == 1 && a_c.pivotRef) {
+                auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_c.pivotRef);
+                return ref && !ref->IsDeleted() && ref->Get3D();
+            }
+            return false;
+        }
+
+        // true = camera a_i can play here: made here, or carried by its pivot (above). Else a_log / a_hud say why not and
+        // what to do. Main thread
+        bool CamPlaysHere(const Cam& a_c, int a_i, bool a_follow, const std::string& a_here, std::string& a_log, std::string& a_hud) {
+            std::string where;
+            if (!CamAway(a_c, a_here, where)) return true;
+            const bool measured = PivotMeasuredWithCam(a_c);
+            if (a_follow && measured && PivotHere(a_c)) return true;
+            if (!a_c.havePivot || a_c.pivotKind < 0) {
+                a_log = std::format("camera {} is in {} and has no pivot - go there first, or give it a pivot there and turn Follow on", a_i + 1, where);
+                a_hud = std::format("Camera path: go to {} first (or give camera {} a pivot there and turn Follow on)", where, a_i + 1);
+            } else if (!measured) {
+                a_log = std::format("camera {} is in {} but its pivot was set somewhere else - set its pivot again there", a_i + 1, where);
+                a_hud = std::format("Camera path: set camera {}'s pivot again in {} (it was set somewhere else)", a_i + 1, where);
+            } else if (!PivotHere(a_c)) {
+                a_log = std::format("camera {} is in {} and its pivot is not here - go there first", a_i + 1, where);
+                a_hud = std::format("Camera path: camera {}'s pivot is not here - go to {} first", a_i + 1, where);
+            } else {
+                a_log = std::format("camera {} is in {} and Follow is off - turn Follow on to play it round its pivot here", a_i + 1, where);
+                a_hud = std::format("Camera path: turn Follow on to play it here, or go to {} first", where);
+            }
+            return false;
         }
 
         // ---- playback (main thread) --------------------------------------------------------------------------------
@@ -1257,7 +1318,8 @@ namespace CamPath {
                     s_play.pivots.push_back(p);
                     idx = static_cast<int>(s_play.pivots.size()) - 1;
                 }
-                const bool rides = s_play.follow && c.havePivot;
+                // 12-18: only with a real offset (a pivot picked somewhere else would throw the camera far off)
+                const bool rides = s_play.follow && PivotMeasuredWithCam(c);
                 s_play.pivOf.push_back(idx);
                 s_play.rides.push_back(rides);
                 s_play.base.push_back(rides ? RotZ(c.pos - c.pivotPos, -c.pivotHeading) : c.pos);
@@ -1356,14 +1418,24 @@ namespace CamPath {
                     Notify("Camera path: add at least 2 cameras first");
                     return false;
                 }
-                // 11-13: never fly to another cell / worldspace (the picture goes black)
-                const std::string here = SpaceHere();
+                // 11-13: never fly to another cell / worldspace (the picture goes black). 12-18: a camera its pivot carries
+                // (Follow) plays wherever that pivot is
+                const std::string here   = SpaceHere();
+                const bool        follow = a_scene ? false : s_follow;
+                int               carried = 0;
                 for (std::size_t k = 0; k < src.size(); ++k) {
+                    std::string log, hud;
+                    if (!CamPlaysHere(src[k], static_cast<int>(k), follow, here, log, hud)) {
+                        EventLocked("play refused: " + log);
+                        Notify(hud);
+                        return false;
+                    }
                     std::string where;
-                    if (!CamAway(src[k], here, where)) continue;
-                    EventLocked(std::format("play refused: camera {} is in {} - go there first", k + 1, where));
-                    Notify(std::format("Camera path: go to {} first", where));
-                    return false;
+                    if (CamAway(src[k], here, where)) ++carried;
+                }
+                if (carried > 0) {
+                    EventLocked(std::format("{} of {} camera(s) were made somewhere else - their pivots carry them here (Follow)",
+                        carried, src.size()));
                 }
                 s_play         = Play{};
                 s_play.blurOn  = blurWas;
@@ -1497,6 +1569,7 @@ namespace CamPath {
                     c.pivotHeading = WrapPi(c.pivotHeading - a_s.heading);
                 }
                 c.space.clear();
+                c.pivotSpace.clear();
                 if (c.pivotKind == 1 && c.pivotRef) {
                     if (player && c.pivotRef == player->GetFormID()) {
                         c.pivotKind = 0;
@@ -1525,7 +1598,8 @@ namespace CamPath {
                     c.pivotPos     = a_s.anchor + RotZ(c.pivotPos, a_s.heading);
                     c.pivotHeading = WrapPi(c.pivotHeading + a_s.heading);
                 }
-                c.space = space;
+                c.space      = space;
+                c.pivotSpace = c.havePivot ? space : std::string();
             }
             return out;
         }
@@ -1666,6 +1740,7 @@ namespace CamPath {
             c.time   = 3.0f;
             c.smooth = false;
             c.space  = SpaceHere();  // 11-13: where it was made
+            if (c.havePivot) c.pivotSpace = c.space;
             return c;
         }
 
@@ -1765,6 +1840,7 @@ namespace CamPath {
                 c.pivotHeading = fresh.pivotHeading;
                 c.havePivot    = fresh.havePivot;
                 c.space        = fresh.space;  // 11-13: it is here now
+                c.pivotSpace   = fresh.pivotSpace;
                 EventLocked(std::format("camera {} moved to the camera's spot", a_i + 1));
             }
             SaveCurrentSoon();
@@ -1784,11 +1860,11 @@ namespace CamPath {
                 kind   = c.pivotKind;
                 ref    = c.pivotRef;
             }
-            {   // 11-13 (user: "the saved position was in another cell ... screen went black"): no flight to another place
-                std::string where;
-                if (CamAway(c, SpaceHere(), where)) {
-                    Event(std::format("camera {} is in {} - go there first (the camera stays here)", a_i + 1, where));
-                    Notify(std::format("Camera path: go to {} first", where));
+            {   // 11-13: no flight to another place (the screen went black). 12-18: unless its pivot carries it (Follow)
+                std::string log, hud;
+                if (!CamPlaysHere(c, a_i, follow, SpaceHere(), log, hud)) {
+                    Event(log + " (the camera stays here)");
+                    Notify(hud);
                     return;
                 }
             }
@@ -1797,7 +1873,7 @@ namespace CamPath {
             float        yaw = c.yaw;
             RE::NiPoint3 p{};
             float        h = 0.0f;
-            if (follow && c.havePivot && PivotRaw(kind, ref, p, h, nullptr)) {
+            if (follow && PivotMeasuredWithCam(c) && PivotRaw(kind, ref, p, h, nullptr)) {
                 pos = p + RotZ(RotZ(c.pos - c.pivotPos, -c.pivotHeading), h);
                 yaw = c.yaw - c.pivotHeading + h;
             }
@@ -1867,6 +1943,9 @@ namespace CamPath {
             RE::NiPoint3 p{};
             float        h    = 0.0f;
             const bool   have = kind >= 0 && PivotRaw(kind, id, p, h, nullptr);
+            const auto   here = SpaceHere();
+            bool         away = false;
+            std::string  camPlace;
             {
                 std::scoped_lock lock(s_lock);
                 if (a_cam < 0 || a_cam >= static_cast<int>(s_cams.size())) return;
@@ -1878,11 +1957,18 @@ namespace CamPath {
                 if (have) {
                     c.pivotPos     = p;
                     c.pivotHeading = h;
+                    c.pivotSpace   = here;
                 }
-                EventLocked(std::format("pivot for camera {}: {} ({})", a_cam + 1, name, a_how));
+                // 12-18: picked away from where the camera was made = no real offset, so Follow cannot carry this camera
+                away = have && !c.space.empty() && !here.empty() && c.space != here;
+                if (away) camPlace = SpaceName(c.space);
+                EventLocked(std::format("pivot for camera {}: {} ({}){}", a_cam + 1, name, a_how,
+                    away ? std::format(" - but the camera was made in {}, so Follow cannot carry it until its pivot is set there", camPlace)
+                         : std::string()));
             }
             SaveCurrentSoon();
-            Notify(std::format("Pivot for camera {}: {}", a_cam + 1, name));
+            Notify(away ? std::format("Pivot for camera {}: {} - set it in {} for Follow", a_cam + 1, name, camPlace)
+                        : std::format("Pivot for camera {}: {}", a_cam + 1, name));
         }
 
         // ---- record manual path ------------------------------------------------------------------------------------

@@ -220,7 +220,9 @@ Page: **SKSE Menu Framework > TFCam > Camera path** (keys) and **Image and video
 - **Saving.** Paths are saved under a name in `Data/SKSE/Plugins/TFCam/Paths/*.tsv` (MO2: `overwrite`). Every game
   session starts with an empty editor; the path you had last time is in the Open list as **Last session**. A path
   stays in the editor while you play, across loads, until you clear it or quit. A camera made in another cell is never
-  flown to (the screen used to go black).
+  flown to (the screen used to go black) - unless it follows a pivot that is here: with *Follow* on, a camera whose
+  pivot (you, or a loaded actor or object) was set where the camera was made plays round that pivot anywhere. So a
+  path made round yourself with *Follow* on plays wherever you are.
 - **SexLab scene paths** (SexLab P+). In a scene the path menu has a *SexLab scene* part: *Save this path for this
   stage* keeps the cameras against the scene, not the world (relative to you, with your partners as scene positions),
   in `Data/SKSE/Plugins/TFCam/ScenePaths/`. That stage then plays its path wherever the scene runs, looping until you
@@ -261,6 +263,12 @@ default.
   camera's dolly zoom started over it. Seated, riding and asleep are unchanged.
 - *Conversation camera, face to face*: your head (and hair) is now also hidden while the camera passes through it on
   the way in and out of a trade menu.
+- *Camera path, played somewhere else*: a path is no longer locked to the place it was made when its cameras follow a
+  pivot. With *Follow* on, a camera whose pivot is here (you, or a picked actor or object that is loaded) plays round
+  that pivot wherever it is now. Cameras with no pivot, or with *Follow* off, still only play where they were made, and
+  the message now says which camera holds the path there and what to do. A pivot picked away from where its camera was
+  made cannot carry that camera (there is no real offset); the editor says so when you pick it. Path files keep where
+  each pivot was set as a new last column; older files are read as before.
 
 **0.20.0**
 - *Archer camera*: new defaults - further out, lower and with darker corners (the values tuned in game).

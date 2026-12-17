@@ -117,6 +117,9 @@ namespace CamPath {
         // was made - "I:<plugin>|<local id>" (an interior cell) or "W:<plugin>|<local id>" (a worldspace); empty = an older
         // camera (unknown)
         std::string space;
+        // 2026-12-18: where pivotPos was measured (same form as space). A pivot picked somewhere else than where the camera
+        // was made gives no real offset, so that camera cannot ride its pivot. Empty = older file (judged by distance)
+        std::string pivotSpace;
     };
 
     struct Settings {
