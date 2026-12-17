@@ -13,6 +13,7 @@
 // not, see <https://www.gnu.org/licenses/>.
 
 #include "CamPath.h"
+#include "KeyCode.h"
 #include "CamBlur.h"
 #include "CamFocus.h"
 #include "CamPathPrisma.h"
@@ -2109,8 +2110,18 @@ namespace CamPath {
         s.smoothness = std::clamp(s.smoothness, 0.0f, 1.0f);
         s.aimHeight  = std::clamp(s.aimHeight, -60.0f, 60.0f);
         for (int* k : { &s.openKey, &s.addKey, &s.playKey, &s.recordKey, &s.prevCamKey, &s.nextCamKey, &s.prevPathKey, &s.nextPathKey }) {
-            if (*k < 0 || *k > 0xFF) *k = 0;
+            *k = TFKey::Valid(*k);  // 12-18: keyboard keys and mouse buttons
         }
+    }
+
+    bool UsesKey(int a_key) {
+        if (a_key == 0) return false;
+        const auto& s = s_settings;
+        for (int k : { s.openKey, s.addKey, s.playKey, s.recordKey, s.prevCamKey, s.nextCamKey, s.prevPathKey, s.nextPathKey,
+                       VideoCapture::Get().key }) {
+            if (k == a_key) return true;
+        }
+        return false;
     }
 
     void Drive(RE::FreeCameraState* a_fcs, bool a_driving) {

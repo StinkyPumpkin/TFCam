@@ -13,6 +13,7 @@
 // not, see <https://www.gnu.org/licenses/>.
 
 #include "FreeCamMenu.h"
+#include "KeyCode.h"
 #include "FovFx.h"
 #include "FrameFx.h"
 #include "VideoCapture.h"
@@ -116,6 +117,20 @@ namespace FreeCamMenu {
         s_capturedKey.store(-1);
     }
 
+    // 12-18: a key field takes any keyboard key or a mouse button (right, middle, buttons 4-8). Esc cancels. The left
+    // button and the wheel pass on to the menu, so clicking the field again (or Unmap) still cancels.
+    bool CaptureFrom(const RE::ButtonEvent* a_btn) {
+        if (!s_capturing.load() || !a_btn || !a_btn->IsDown()) return false;
+        const int key = TFKey::Of(a_btn);
+        if (key == 0x01) {
+            CancelCapture();
+            return true;
+        }
+        if (!TFKey::Bindable(key)) return false;
+        OnKeyCaptured(key);
+        return true;
+    }
+
     static const char* GetINIPath() {
         static char path[MAX_PATH] = {};
         if (!path[0]) {
@@ -166,6 +181,15 @@ namespace FreeCamMenu {
             case 0xCB: return "Left"; case 0xCD: return "Right";
             case 0xCF: return "End"; case 0xD0: return "Down"; case 0xD1: return "PgDn";
             case 0xD2: return "Insert"; case 0xD3: return "Delete";
+            // 12-18: the rest of the keyboard, and the mouse buttons (KeyCode.h numbering)
+            case 0x56: return "\\ (ISO)";
+            case 0x64: return "F13"; case 0x65: return "F14"; case 0x66: return "F15";
+            case 0x8D: return "Num="; case 0xB3: return "Num,";
+            case 0xB7: return "PrintScreen"; case 0xC5: return "Pause";
+            case 0xDB: return "LWin"; case 0xDC: return "RWin"; case 0xDD: return "Menu";
+            case 0x100: return "Left Mouse"; case 0x101: return "Right Mouse"; case 0x102: return "Middle Mouse";
+            case 0x103: return "Mouse 4"; case 0x104: return "Mouse 5"; case 0x105: return "Mouse 6";
+            case 0x106: return "Mouse 7"; case 0x107: return "Mouse 8";
             default:   return nullptr;
         }
     }
@@ -609,7 +633,7 @@ namespace FreeCamMenu {
 
         char btnLabel[64];
         if (waiting) {
-            snprintf(btnLabel, sizeof(btnLabel), "Press a key...##%s", id);
+            snprintf(btnLabel, sizeof(btnLabel), "Press a key or mouse button...##%s", id);
         } else {
             const char* name = GetKeyName(*keyCode);
             if (name) {
@@ -686,14 +710,17 @@ namespace FreeCamMenu {
             ApplyToController();
             SaveINI();
         }
-        if (KeyBindField("freezeK", "Freeze Time (keyboard)", &s_freezeTimeKey)) {
+        if (KeyBindField("freezeK", "Freeze Time", &s_freezeTimeKey)) {
             ApplyToController();
             SaveINI();
         }
-        if (KeyBindField("sshotK", "Screenshot (keyboard)", &s_screenshotKey)) {
+        if (KeyBindField("sshotK", "Screenshot", &s_screenshotKey)) {
             ApplyToController();
             SaveINI();
         }
+        ImGuiMCP::TextColored({ 0.5f, 0.5f, 0.5f, 1.0f },
+            "Every key here (and on the other TFCam pages) can be a keyboard key or a mouse button: right, middle or "
+            "buttons 4-8. Esc cancels. Unset Freeze Time = Shift + middle click; unset Screenshot = middle click.");
 
         ImGuiMCP::SeparatorText("Movement");
         ImGuiMCP::SetNextItemWidth(150.0f);
@@ -1987,7 +2014,11 @@ namespace FreeCamMenu {
             fixed |= (r0 != s_lightColorR || g0 != s_lightColorG || b0 != s_lightColorB);
             fixed |= range(s_fastMult, 1.5f, 10.0f, 4.0f);
             fixed |= range(s_fovSmoothTime, 0.02f, 0.6f, 0.12f);
-            s_fastKey = std::clamp(s_fastKey, 0, 255);
+            // 12-18: keyboard keys and mouse buttons (KeyCode.h); anything else = unset
+            for (int* k : { &s_freeFlyKey, &s_rollCCWKey, &s_rollCWKey, &s_resetKey, &s_freezeTimeKey, &s_screenshotKey,
+                            &s_slowKey, &s_fastKey }) {
+                *k = TFKey::Valid(*k);
+            }
             s_lmbAction = std::clamp(s_lmbAction, 0, 10);  // the Combo has 11 entries
             s_rmbAction = std::clamp(s_rmbAction, 0, 10);
 
@@ -2051,15 +2082,7 @@ namespace FreeCamMenu {
             if (evt->GetEventType() != RE::INPUT_EVENT_TYPE::kButton) continue;
             auto* btn = evt->AsButtonEvent();
             if (!btn || !btn->IsDown()) continue;
-            if (btn->GetDevice() != RE::INPUT_DEVICE::kKeyboard) continue;
-
-            int code = static_cast<int>(btn->GetIDCode());
-            if (code == 0x01) {
-                CancelCapture();
-            } else {
-                OnKeyCaptured(code);
-            }
-            return true;
+            if (CaptureFrom(btn)) return true;  // 12-18: keyboard or mouse button; the left button stays the menu's
         }
         return false;
     }

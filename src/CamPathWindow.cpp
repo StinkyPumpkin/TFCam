@@ -13,6 +13,7 @@
 // not, see <https://www.gnu.org/licenses/>.
 
 #include "CamPathWindow.h"
+#include "KeyCode.h"
 #include "CamPath.h"
 #include "CamPathView.h"
 #include "FixedCam.h"
@@ -719,8 +720,10 @@ namespace CamPathWindow {
         for (auto* evt = a_event; evt; evt = evt->next) {
             if (evt->GetEventType() != RE::INPUT_EVENT_TYPE::kButton) continue;
             auto* btn = evt->AsButtonEvent();
-            if (!btn || !btn->IsDown() || btn->GetDevice() != RE::INPUT_DEVICE::kKeyboard) continue;
-            const int code = static_cast<int>(btn->GetIDCode());
+            if (!btn || !btn->IsDown()) continue;
+            // 12-18: keyboard keys and mouse buttons bound to a key; the left button and the wheel are the window's
+            const int code = TFKey::Of(btn);
+            if (!TFKey::Bindable(code)) continue;
             if (set.openKey && code == set.openKey) {
                 Close();
                 return true;

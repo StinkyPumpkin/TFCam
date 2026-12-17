@@ -13,6 +13,7 @@
 // not, see <https://www.gnu.org/licenses/>.
 
 #include "CamPathPrisma.h"
+#include "KeyCode.h"
 #include "CamPath.h"
 #include "CamPathWindow.h"
 #include "FixedCam.h"
@@ -556,8 +557,10 @@ namespace CamPathPrisma {
         const auto& set = CamPath::Get();
         for (auto* e = *a_events; e; e = e->next) {
             auto* btn = e->AsButtonEvent();
-            if (!btn || !btn->IsDown() || btn->GetDevice() != RE::INPUT_DEVICE::kKeyboard) continue;
-            const int code = static_cast<int>(btn->GetIDCode());
+            if (!btn || !btn->IsDown()) continue;
+            // 12-18: keyboard keys and mouse buttons bound to a key; the left button and the wheel are the page's
+            const int code = TFKey::Of(btn);
+            if (!TFKey::Bindable(code)) continue;
             if (s_typing) continue;  // typing a path name: the keys are the page's
             // 11-14 round 14 (user: "tab should close the cam path ui - it just flashes some other view for a second"): Tab too
             if (code == 1 || code == 0x0F || (set.openKey && code == set.openKey)) {  // Esc / Tab / the editor's key

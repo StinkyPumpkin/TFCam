@@ -13,6 +13,7 @@
 // not, see <https://www.gnu.org/licenses/>.
 
 #include "FreeCamController.h"
+#include "KeyCode.h"
 #include "CamPathPrisma.h"
 #include "FreezeTime.h"
 #include "FixedCam.h"
@@ -704,6 +705,18 @@ namespace FreeCam {
         fcs->zUpDown.y         = 0.0f;
     }
 
+    // 12-18: a mouse button bound to a TFCam key (KeyCode.h) does that key's job instead of its own: no right-click
+    // action, no middle-click screenshot / freeze. The free-fly, Scene Camera and camera path keys count too.
+    static bool MouseButtonIsAKey(int a_key) {
+        if (!TFKey::IsMouse(a_key)) return false;
+        const auto  k = static_cast<std::uint32_t>(a_key);
+        const auto& s = s_settings;
+        for (std::uint32_t bound : { s.rollCCWKey, s.rollCWKey, s.resetKey, s.freezeTimeKey, s.screenshotKey, s.slowKey, s.fastKey }) {
+            if (bound == k) return true;
+        }
+        return a_key == FreeCamMenu::GetFreeFlyKey() || SceneCam::UsesKey(a_key) || CamPath::UsesKey(a_key);
+    }
+
     // NOTE on attack blocking: we previously disabled the Fighting control group via
     // ControlMap::ToggleControls(kFighting). That CRASHED in free cam (2026-06-02) —
     // leaving Fighting disabled while the free camera's input context is active makes
@@ -865,7 +878,7 @@ namespace FreeCam {
                     }
                 };
                 applyMove(s_settings.lmbAction, lmb);
-                applyMove(s_settings.rmbAction, rmb);
+                applyMove(s_settings.rmbAction, rmb && !MouseButtonIsAKey(TFKey::kMouse + RE::BSWin32MouseDevice::Key::kRightButton));
             }
 
             // --- Dialogue free-cam (--Claude) --------------------------------
@@ -1521,6 +1534,10 @@ namespace FreeCam {
 
                 auto device = btn->GetDevice();
                 auto code   = btn->GetIDCode();
+                // 12-18: the key number every TFCam key setting holds: a keyboard key or a mouse button (KeyCode.h);
+                // 0 for the gamepad
+                const int  key  = TFKey::Of(btn);
+                const auto ukey = static_cast<std::uint32_t>(key);
 
                 // 0.7.9: remember the last key-down (free cam exit diagnostic + scripted-tfc guard), before any
                 // eat below zeroes the event or clears its user event.
@@ -1533,30 +1550,25 @@ namespace FreeCam {
                 // Key capture for press-to-bind (eats all input while active)
                 // -------------------------------------------------------
                 if (FreeCamMenu::IsCapturingKey()) {
-                    if (device == RE::INPUT_DEVICE::kKeyboard && btn->IsDown()) {
-                        int keyCode = static_cast<int>(code);
-                        if (keyCode == 0x01) {
-                            FreeCamMenu::CancelCapture();
-                        } else {
-                            FreeCamMenu::OnKeyCaptured(keyCode);
-                        }
-                    }
+                    FreeCamMenu::CaptureFrom(btn);  // 12-18: keyboard or mouse button
                     return RE::BSEventNotifyControl::kContinue;
                 }
 
                 // -------------------------------------------------------
                 // Global hotkeys (work in any camera state)
                 // -------------------------------------------------------
-                if (device == RE::INPUT_DEVICE::kKeyboard && btn->IsDown() &&
+                // 12-18: keyboard keys and mouse buttons (was keyboard only)
+                if (key != 0 && btn->IsDown() &&
                     (!AnyMenuOpen() || (s_settings.dialogueCam && InDialogue())
                                     || (s_settings.raceMenuCam && InRaceMenu()))) {
                     // 0.7.8: SexLab P+'s "Toggle Free Camera" key is watched (never eaten): P+ toggles
                     // free cam itself through PapyrusUtil, and SlccBridge follows that toggle.
-                    if (!AnyMenuOpen()) SlccBridge::NoteKeyDown(code);
+                    const bool keyboard = device == RE::INPUT_DEVICE::kKeyboard;
+                    if (keyboard && !AnyMenuOpen()) SlccBridge::NoteKeyDown(code);
 
                     int flyKey = FreeCamMenu::GetFreeFlyKey();
-                    if (flyKey > 0 && code == static_cast<std::uint32_t>(flyKey)) {
-                        if (SlccBridge::IsPplusFreeCamKey(code)) {
+                    if (flyKey > 0 && key == flyKey) {
+                        if (keyboard && SlccBridge::IsPplusFreeCamKey(code)) {
                             // Same key as SexLab P+'s free camera hotkey: P+ already toggles free cam on
                             // it (sslSystemConfig.OnKeyDown, through SKSE's key registration, which sees
                             // the key before this sink), so a second toggle here would undo P+'s. TFCam
@@ -1581,7 +1593,7 @@ namespace FreeCam {
                     // 0.10.0: Scene Camera keys (all unset by default). Only the key-down of a key bound here is
                     // eaten, and the `continue` sits below every other global hotkey, so it cannot hide one (the 0.7.4
                     // trap); a key also bound to reset does the Scene Camera job on its press instead.
-                    if (!AnyMenuOpen() && (SceneCam::OnHotkey(code) || CamPath::OnHotkey(code))) {
+                    if (!AnyMenuOpen() && (SceneCam::OnHotkey(ukey) || CamPath::OnHotkey(ukey))) {
                         active  = IsActive();
                         driving = active && !CameraOwnedElsewhere();
                         ConsumeButton(btn);
@@ -1592,12 +1604,10 @@ namespace FreeCam {
 
                 // Slow-key state is tracked globally so a release outside free cam never leaves
                 // it stuck held for the next activation.
-                if (device == RE::INPUT_DEVICE::kKeyboard && s_settings.slowKey != 0 &&
-                    code == s_settings.slowKey) {
+                if (key != 0 && s_settings.slowKey != 0 && ukey == s_settings.slowKey) {
                     s_slowHeld = btn->IsPressed();
                 }
-                if (device == RE::INPUT_DEVICE::kKeyboard && s_settings.fastKey != 0 &&
-                    code == s_settings.fastKey) {
+                if (key != 0 && s_settings.fastKey != 0 && ukey == s_settings.fastKey) {
                     s_fastHeld = btn->IsPressed();
                 }
 
@@ -1614,8 +1624,9 @@ namespace FreeCam {
                 // exactly how roll-clockwise died in 0.7.2. Roll keys fall through; the roll block
                 // consumes them itself, so they still do not reach the engine.
                 const bool isRollKey =
-                    device == RE::INPUT_DEVICE::kKeyboard &&
-                    (code == s_settings.rollCCWKey || code == s_settings.rollCWKey);
+                    key != 0 && (ukey == s_settings.rollCCWKey || ukey == s_settings.rollCWKey);
+                // 12-18: a mouse button bound to a TFCam key skips the mouse's own jobs below
+                const bool mouseIsKey = MouseButtonIsAKey(key);
 
                 // 0.7.2 (Nexus request): eat the Activate user event while flying. In tfc the
                 // activation ray comes from the camera, so E over a chair sat the player down and
@@ -1635,7 +1646,7 @@ namespace FreeCam {
 
                 // 11-14: the Camera Path editor is up - its clicks are the page's (PrismaUI has its own input); the game's
                 // free camera gets no mouse button (its up / down) and no remapped action
-                if (CamPathPrisma::IsOpen() && device == RE::INPUT_DEVICE::kMouse &&
+                if (CamPathPrisma::IsOpen() && device == RE::INPUT_DEVICE::kMouse && !mouseIsKey &&
                     (code == RE::BSWin32MouseDevice::Key::kLeftButton || code == RE::BSWin32MouseDevice::Key::kRightButton)) {
                     if (driving) ZeroFreeCamVertical();
                     ConsumeButton(btn);
@@ -1656,12 +1667,15 @@ namespace FreeCam {
                     // One-shot actions fire on the press edge. Continuous move
                     // actions (kMoveForward+) are handled in the Update hook
                     // while held, so skip them here.
-                    if (btn->IsDown() &&
+                    // 12-18: the right button bound to a TFCam key does that key's job (the key block below eats it)
+                    if (btn->IsDown() && !mouseIsKey &&
                         (action > kNone && action < kMoveForward))
                         ExecuteMouseAction(action, driving);
                     if (driving) ZeroFreeCamVertical();
-                    ConsumeButton(btn);
-                    continue;
+                    if (!mouseIsKey) {
+                        ConsumeButton(btn);
+                        continue;
+                    }
                 }
 
                 // Slow-mode (configurable key, default Left Alt): check state on every input event
@@ -1683,7 +1697,7 @@ namespace FreeCam {
                 // Mouse: Shift+MMB = freeze, MMB = screenshot, Wheel = FOV
                 // -------------------------------------------------------
                 if (device == RE::INPUT_DEVICE::kMouse && btn->IsDown() && !AnyMenuOpen()) {
-                    if (code == RE::BSWin32MouseDevice::Key::kMiddleButton) {
+                    if (code == RE::BSWin32MouseDevice::Key::kMiddleButton && !mouseIsKey) {  // 12-18: unless it is a key
                         bool shiftHeld = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
                         if (shiftHeld && s_settings.freezeTimeKey == 0) {
                             // Shift+MMB freeze only when no keyboard key is bound
@@ -1737,10 +1751,12 @@ namespace FreeCam {
                 }
 
                 // -------------------------------------------------------
-                // Keyboard: Q/E = roll, R = reset, Tab block
+                // Keys: Q/E = roll, R = reset, Tab block
+                // 12-18: keyboard keys and mouse buttons (KeyCode.h)
                 // -------------------------------------------------------
-                if (device == RE::INPUT_DEVICE::kKeyboard) {
-                    bool consumed = false;
+                if (key != 0) {
+                    // a mouse button bound to a TFCam key never reaches the game while the free camera is on
+                    bool consumed = mouseIsKey;
 
                     // 0.9.4 (user: SLPP Talk During Sex opens dialogue on Shift+E in a scene): in the
                     // player's SexLab scene Shift + a roll key is not a roll and is not eaten - it
@@ -1752,27 +1768,27 @@ namespace FreeCam {
                     // 0.7.9: roll also on top of an FCFW (SLCC) camera - see GetRotationHook. FOV and position
                     // stay SLCC's.
                     if (active && !AnyMenuOpen() && btn->IsPressed() && !sceneShiftCombo) {
-                        if (code == s_settings.rollCCWKey) {
+                        if (ukey == s_settings.rollCCWKey) {
                             s_rollAngle -= s_settings.rollSpeed * s_frameDt;
                             consumed = true;
-                        } else if (code == s_settings.rollCWKey) {
+                        } else if (ukey == s_settings.rollCWKey) {
                             s_rollAngle += s_settings.rollSpeed * s_frameDt;
                             consumed = true;
                         }
                     }
 
                     // Block Tab from reaching Wheeler/FavoritesMenu
-                    if (code == 0x0F) {
+                    if (device == RE::INPUT_DEVICE::kKeyboard && code == 0x0F) {
                         consumed = true;
                     }
 
                     // Block roll keys from reaching engine (prevents FavoritesMenu)
-                    if ((code == s_settings.rollCCWKey || code == s_settings.rollCWKey) && !sceneShiftCombo) {
+                    if (isRollKey && !sceneShiftCombo) {
                         consumed = true;
                     }
 
                     if (!AnyMenuOpen() && btn->IsDown()) {
-                        if (code == s_settings.resetKey) {
+                        if (ukey == s_settings.resetKey) {
                             // 0.7.9: under an FCFW (SLCC) camera the reset key clears TFCam's roll only.
                             if (driving) {
                                 ResetAll();
@@ -1781,13 +1797,13 @@ namespace FreeCam {
                             }
                             consumed = true;
                         }
-                        if (s_settings.freezeTimeKey > 0 && code == s_settings.freezeTimeKey) {
+                        if (s_settings.freezeTimeKey > 0 && ukey == s_settings.freezeTimeKey) {
                             FreezeTime::Toggle();
-                            SKSE::log::info("Freeze toggled via keyboard key");
+                            SKSE::log::info("Freeze toggled via its key (0x{:X})", key);
                             consumed = true;
                         }
-                        if (s_settings.screenshotKey > 0 && code == s_settings.screenshotKey) {
-                            TakeScreenshot("keyboard key");
+                        if (s_settings.screenshotKey > 0 && ukey == s_settings.screenshotKey) {
+                            TakeScreenshot("screenshot key");
                             consumed = true;
                         }
                     }

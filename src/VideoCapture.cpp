@@ -13,6 +13,7 @@
 // not, see <https://www.gnu.org/licenses/>.
 
 #include "VideoCapture.h"
+#include "KeyCode.h"
 #include "FrameFx.h"
 
 #include <Windows.h>
@@ -762,6 +763,7 @@ namespace VideoCapture {
         s.height  = s.height <= 0 ? 0 : std::clamp(s.height, 360, 4320);
         s.fps     = s.fps <= 24 ? 24 : (s.fps <= 30 ? 30 : 60);
         s.quality = std::clamp(s.quality, 0, 2);
+        s.key     = TFKey::Valid(s.key);  // 12-18: keyboard key or mouse button
     }
 
     bool Recording() { return s_want || s_active; }

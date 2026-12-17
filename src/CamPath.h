@@ -153,7 +153,8 @@ namespace CamPath {
     void Stop(std::string_view a_why);
     // 11-14 round 14: the editor was closed by the user - a playing or paused path ends (not a SexLab scene path). Main thread
     void StopForEditorClose(std::string_view a_how);
-    bool OnHotkey(std::uint32_t a_code);  // keyboard key-down, no menu open; true = a camera path key
+    bool OnHotkey(std::uint32_t a_code);  // key-down (keyboard or mouse, KeyCode.h), no menu open; true = a camera path key
+    bool UsesKey(int a_key);              // 12-18: a camera path or video key is bound to a_key
     void OnFreeCamEnd();
     void OnGameLoad();
 

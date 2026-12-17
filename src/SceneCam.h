@@ -96,7 +96,8 @@ namespace SceneCam {
     void OnMouseMove(float a_dx, float a_dy);  // 0.15.0: raw mouse Y (TFCam's input sink, a free camera on): orbit tilt;
                                                // 12-18: raw mouse X turns it round
     bool OnMiddleClick();                 // 0.15.0: middle mouse, no menu open; true = "set cam pos" saved / used it
-    bool OnHotkey(std::uint32_t a_code);  // keyboard key-down, no menu open; true = a Scene Camera key, consume it
+    bool OnHotkey(std::uint32_t a_code);  // key-down (keyboard or mouse, KeyCode.h), no menu open; true = a Scene Camera key, consume it
+    bool UsesKey(int a_key);              // 12-18: a Scene Camera key is bound to a_key
     void OnFreeCamEnd();                  // main thread, before the vanilla End's FOV write-back
     void NoteOwnLeave();                  // right before TFCam itself leaves its free-fly: that End is not the user's
 

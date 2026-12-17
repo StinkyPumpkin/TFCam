@@ -13,6 +13,7 @@
 // not, see <https://www.gnu.org/licenses/>.
 
 #include "AmbientCam.h"
+#include "KeyCode.h"
 #include "CamCollision.h"
 #include "CellEntryCam.h"
 #include "FreeCamController.h"
@@ -1081,8 +1082,9 @@ namespace AmbientCam {
         };
 
         bool IsTFCamKey(const RE::ButtonEvent* btn) {
-            if (btn->GetDevice() != RE::INPUT_DEVICE::kKeyboard) return false;
-            const auto  code = btn->GetIDCode();
+            const int key = TFKey::Of(btn);  // 12-18: keyboard key or mouse button
+            if (key == 0) return false;
+            const auto  code = static_cast<std::uint32_t>(key);
             const auto& fs   = FreeCam::GetSettings();
             return code == fs.rollCCWKey || code == fs.rollCWKey || code == fs.resetKey || code == fs.freezeTimeKey ||
                    code == fs.screenshotKey || code == fs.slowKey;

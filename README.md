@@ -289,6 +289,12 @@ default.
   one body part of each actor in turn - head, chest, hips, bum, groin, feet - and back.
 - *Scene Camera orbit*: mouse left / right now turns the orbit round (as mouse up / down tilts it); with Speed 0 it
   stays where you turn it. *Mouse left / right turns the orbit round* (`[SceneCam] bOrbitMouseTurn`, on) switches it off.
+- *Keys can be mouse buttons*: every TFCam key field now takes a mouse button as well as any keyboard key: right,
+  middle, or buttons 4-8 (and Caps Lock, Pause, Print Screen, the Windows keys, F13-F15 now show their names). The left
+  button and the wheel stay what they were: the left button clicks the menus (clicking the field again or Esc still
+  cancels), the wheel zooms. A mouse button bound to a key does that job instead of its own: the right button's action and
+  the middle button's screenshot / freeze stop for it. In `TFCam.ini` a mouse button is 256 + its number (257 right,
+  258 middle, 259-263 buttons 4-8), the numbering SKSE and MCM menus use.
 
 **0.20.3** (CageTV)
 - *Conversation camera swung through a view straight down at the floor* for the first second of a dialogue, and again when it ended

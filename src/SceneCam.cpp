@@ -13,6 +13,7 @@
 // not, see <https://www.gnu.org/licenses/>.
 
 #include "SceneCam.h"
+#include "KeyCode.h"
 #include "CamCollision.h"
 #include "FcfwBridge.h"
 #include "SceneShots.h"
@@ -1992,7 +1993,7 @@ namespace SceneCam {
     Config& GetConfig() { return s_cfg; }
 
     void ClampConfig() {
-        auto key = [](int& k) { k = std::clamp(k, 0, 255); };
+        auto key = [](int& k) { k = TFKey::Valid(k); };  // 12-18: keyboard keys and mouse buttons
         key(s_cfg.orbitKey);
         key(s_cfg.eyeKey);
         key(s_cfg.eyeNextKey);
@@ -2176,6 +2177,15 @@ namespace SceneCam {
         }
         PublishStatus();
         return true;  // while placing the middle mouse button is never a screenshot
+    }
+
+    bool UsesKey(int a_key) {
+        if (a_key == 0) return false;
+        for (int k : { s_cfg.orbitKey, s_cfg.eyeKey, s_cfg.eyeNextKey, s_cfg.shotSaveKey, s_cfg.shotRecallKey, s_cfg.shotDeleteKey,
+                       s_cfg.focusNextKey, s_cfg.focusPrevKey }) {
+            if (k == a_key) return true;
+        }
+        return false;
     }
 
     bool OnHotkey(std::uint32_t a_code) {

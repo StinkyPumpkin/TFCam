@@ -26,6 +26,7 @@ namespace FreeCamMenu {
     void StartKeyCapture();
     void OnKeyCaptured(int dxScanCode);
     void CancelCapture();
+    bool CaptureFrom(const RE::ButtonEvent* a_btn);  // 12-18: key or mouse button while a key field waits; true = used
 
     // True while the SKSE Menu Framework overlay (our config window) is open, so the
     // controller can suspend mouse handling and let the user interact with the menu.
