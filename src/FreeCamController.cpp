@@ -803,7 +803,10 @@ namespace FreeCam {
             // 11-14 round 12 (user: "it stops fast but it still moves down each click slightly"): the frame the button comes up
             // GetAsyncKeyState already says up while the game's own down from the press is still set (its release is read a frame
             // later), so that one frame moved - while the editor is up it is zeroed every frame, pressed or not
-            if (driving && (!AnyMenuOpen() || CamPathPrisma::IsOpen()) && (lmb || rmb || CamPathPrisma::IsOpen()) && a_this) {
+            // 12-18 (the camera sank through the floor after a wheel scroll and went on sinking): the game's own vertical
+            // input is not only the mouse buttons - a wheel notch could leave it set with nothing to clear it. TFCam never
+            // uses the game's own up / down (Move Up / Down are its own remaps), so it is zeroed every frame it drives
+            if (driving && a_this) {
                 auto* fcs              = AsFreeCam(a_this);
                 fcs->verticalDirection = 0;
                 fcs->zUpDown.x         = 0.0f;
